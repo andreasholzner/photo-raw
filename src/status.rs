@@ -59,6 +59,9 @@ impl Folder {
 /// of its photoflow tags.
 pub type Row = (String, i64, Option<i64>, Option<String>);
 
+/// A photo of the library: when it was taken (darktable's time) and its photoflow tags.
+type Photo = (Option<i64>, Vec<String>);
+
 /// darktable's time (microseconds since 0001-01-01) at the start of a day.
 pub fn darktable_time((y, m, d): (i32, u32, u32)) -> i64 {
     // days from civil (Howard Hinnant's algorithm)
@@ -77,7 +80,7 @@ pub fn darktable_time((y, m, d): (i32, u32, u32)) -> i64 {
 /// Folders from the library's rows, sorted by path; photos taken before `cutoff` (darktable's
 /// time) are left out, and so are photos without a capture date in a folder whose photos all are.
 pub fn summarize(rows: impl IntoIterator<Item = Row>, cutoff: Option<i64>) -> Vec<Folder> {
-    let mut photos: BTreeMap<String, BTreeMap<i64, (Option<i64>, Vec<String>)>> = BTreeMap::new();
+    let mut photos: BTreeMap<String, BTreeMap<i64, Photo>> = BTreeMap::new();
     for (folder, id, taken, tag) in rows {
         let p = photos.entry(folder).or_default().entry(id).or_default();
         p.0 = p.0.or(taken);

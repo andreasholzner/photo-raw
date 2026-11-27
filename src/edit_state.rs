@@ -61,7 +61,7 @@ pub fn edit_state(library: &LibraryState, sidecar: &History) -> EditState {
         return EditState::Unedited;
     }
     let own = edit_tag(sidecar);
-    if library.tags.iter().any(|t| *t == own) {
+    if library.tags.contains(&own) {
         EditState::OwnEdit
     } else {
         EditState::ManualEdit

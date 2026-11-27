@@ -53,7 +53,7 @@ pub fn decode(s: &str) -> Result<Vec<u8>> {
         flate2::read::ZlibDecoder::new(&z[..]).read_to_end(&mut out)?;
         return Ok(out);
     }
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         bail!("odd-length hex blob");
     }
     (0..s.len())
