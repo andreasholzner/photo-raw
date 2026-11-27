@@ -104,7 +104,8 @@ fn main() -> ExitCode {
         Command::Selftest(Selftest::Accept) => selftest::accept(&cfg),
         Command::Process { handover, plan } => run_process(&cfg, &handover, &plan),
         Command::Status { all } => {
-            let list = photoflow::status::read(&cfg.darktable_config_dir()?)?;
+            let list =
+                photoflow::status::read(&cfg.darktable_config_dir()?, cfg.leave_out_before())?;
             print!("{}", photoflow::status::format(&list, &cfg.photo_root, all));
             Ok(true)
         }

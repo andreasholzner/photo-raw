@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 pub const EXAMPLE: &str = r#"# ~/.config/photoflow/config.toml
 photo_root = "~/Pictures/raw"        # folder that contains the trip folders (required)
 # data_dir = "~/.local/share/photoflow"
+# leave_out_before = "2026-01-01"    # photos taken before this date are left out (US-25)
 
 # [darktable]
 # cli = "darktable-cli"
@@ -26,6 +27,10 @@ pub struct Config {
     pub photo_root: PathBuf,
     #[serde(default)]
     pub data_dir: Option<PathBuf>,
+    /// Photos taken before this date (YYYY-MM-DD) are left out: the owner doesn't use the
+    /// tool on them (US-25). photoflow's darktable script reads it from this file too.
+    #[serde(default)]
+    pub leave_out_before: Option<String>,
     #[serde(default)]
     pub darktable: DarktableConfig,
     #[serde(default)]
@@ -103,10 +108,21 @@ impl Config {
             .as_deref()
             .map(expand_home)
             .transpose()?;
+        if let Some(d) = &cfg.leave_out_before {
+            parse_date(d)
+                .with_context(|| format!("leave_out_before {d:?} is not a date YYYY-MM-DD"))?;
+        }
         if cfg.selftest.jobs == 0 {
             bail!("selftest.jobs must be at least 1");
         }
         Ok(cfg)
+    }
+
+    /// [`Self::leave_out_before`] as (year, month, day).
+    pub fn leave_out_before(&self) -> Option<(i32, u32, u32)> {
+        self.leave_out_before
+            .as_deref()
+            .and_then(|d| parse_date(d).ok())
     }
 
     pub fn data_dir(&self) -> Result<PathBuf> {
@@ -122,6 +138,24 @@ impl Config {
             None => Ok(xdg_dir("XDG_CONFIG_HOME", ".config")?.join("darktable")),
         }
     }
+}
+
+/// A date "YYYY-MM-DD".
+pub fn parse_date(s: &str) -> Result<(i32, u32, u32)> {
+    let f: Vec<&str> = s.split('-').collect();
+    let [y, m, d] = f.as_slice() else {
+        bail!("not YYYY-MM-DD")
+    };
+    anyhow::ensure!(
+        y.len() == 4 && m.len() == 2 && d.len() == 2,
+        "not YYYY-MM-DD"
+    );
+    let (y, m, d) = (y.parse()?, m.parse()?, d.parse()?);
+    anyhow::ensure!(
+        (1..=12).contains(&m) && (1..=31).contains(&d),
+        "no such date"
+    );
+    Ok((y, m, d))
 }
 
 fn home() -> Result<PathBuf> {
@@ -166,6 +200,13 @@ mod tests {
     #[test]
     fn unknown_keys_are_rejected() {
         assert!(Config::parse("photo_root = \"/p\"\nphoto_rot = \"/x\"").is_err());
+    }
+
+    #[test]
+    fn leave_out_before_must_be_a_date() {
+        let cfg = Config::parse("photo_root = \"/p\"\nleave_out_before = \"2026-01-01\"").unwrap();
+        assert_eq!(cfg.leave_out_before(), Some((2026, 1, 1)));
+        assert!(Config::parse("photo_root = \"/p\"\nleave_out_before = \"1.1.2026\"").is_err());
     }
 
     #[test]

@@ -68,6 +68,12 @@ photoflow status --all    # also the folders that are done or not processed yet
 reads darktable's library (only reads it; also while darktable is open) and lists the open steps
 per folder. Folders below the photo root are shown by their name there.
 
+Folders you don't use photoflow on count as "left out", not as "not processed yet": photos taken
+before `leave_out_before = "YYYY-MM-DD"` in the configuration (photos without a capture date,
+such as stitched panoramas, follow their folder), and photos tagged `photoflow|left out`; the
+to-do panel's button "leave this film roll out" tags a whole film roll, "take this film roll back
+in" removes the tag again. The to-do panel uses the same rules.
+
 ## Horizon
 
 ```sh

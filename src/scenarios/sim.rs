@@ -481,6 +481,10 @@ impl Driver for Sim {
         anyhow::bail!("ratings and colour labels aren't simulated")
     }
 
+    fn cutoff(&mut self, _: Option<&str>) -> Result<()> {
+        anyhow::bail!("photoflow's darktable script isn't simulated")
+    }
+
     fn darktable_config(&self) -> Result<PathBuf> {
         anyhow::bail!("darktable's library isn't simulated")
     }

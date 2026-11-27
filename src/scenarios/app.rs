@@ -72,6 +72,8 @@ pub struct App {
     /// darktable-cli for rendering the photo under test (US-9), prepared on first use.
     cli: (String, PathBuf),
     renderer: Option<crate::darktable::Darktable>,
+    /// photoflow's configuration file the script runs the tool with.
+    config_file: String,
 }
 
 fn sidecar_of(raw: &Path) -> PathBuf {
@@ -179,6 +181,7 @@ impl App {
             photo_root: cfg.photo_root.clone(),
             cli: (cfg.darktable.cli.clone(), cfg.darktable_config_dir()?),
             renderer: None,
+            config_file: String::new(),
         };
         app.wait_ready()?;
         app.call(&["import_style", &style.to_string_lossy()])?;
@@ -192,6 +195,7 @@ impl App {
             .unwrap_or_default();
         app.call(&["set_pref", "binary", "string", &exe.to_string_lossy()])?;
         app.call(&["set_pref", "config", "string", &cfg_file])?;
+        app.config_file = cfg_file.to_string();
         app.call(&["set_pref", "after_import", "bool", "0"])?;
 
         // the tool's stand-in edit (until the tool writes its own, US-9): an exposure change made
@@ -283,6 +287,8 @@ impl App {
 
     fn import_folder(&mut self, n: usize, process: bool) -> Result<Vec<PathBuf>> {
         self.lighttable()?;
+        // a scenario that set a cut-off date (US-25) mustn't leave it to the next one
+        self.cutoff(None)?;
         let (dir, photos) = self.new_folder(n)?;
         let before = self.call(&["photoflow_runs"])?;
         self.call(&[
@@ -552,6 +558,28 @@ impl Driver for App {
         };
         let (stars, red) = r.split_once('\t').context("meta reply")?;
         Ok((stars.parse()?, red == "1"))
+    }
+
+    fn cutoff(&mut self, date: Option<&str>) -> Result<()> {
+        let file = match date {
+            None => self.config_file.clone(),
+            Some(d) => {
+                let text = std::fs::read_to_string(&self.config_file)
+                    .with_context(|| format!("cannot read {}", self.config_file))?;
+                let rest: Vec<&str> = text
+                    .lines()
+                    .filter(|l| !l.trim_start().starts_with("leave_out_before"))
+                    .collect();
+                let file = self.work.join("config-cutoff.toml");
+                std::fs::write(
+                    &file,
+                    format!("leave_out_before = \"{d}\"\n{}\n", rest.join("\n")),
+                )?;
+                file.to_string_lossy().to_string()
+            }
+        };
+        self.call(&["set_pref", "config", "string", &file])?;
+        Ok(())
     }
 
     fn darktable_config(&self) -> Result<PathBuf> {

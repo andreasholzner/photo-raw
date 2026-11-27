@@ -111,6 +111,9 @@ pub trait Driver: Send {
     fn tag_photo(&mut self, photo: &Path, tag: &str) -> Result<()>;
     /// The photo under test's rating and red colour label; sets them first when given.
     fn meta(&mut self, set: Option<(u8, bool)>) -> Result<(u8, bool)>;
+    /// Points photoflow's darktable script at a configuration with this cut-off date
+    /// (`leave_out_before`), or back at the normal one (US-25; only against darktable).
+    fn cutoff(&mut self, date: Option<&str>) -> Result<()>;
     /// darktable's configuration directory, with its library (US-25; only against darktable).
     fn darktable_config(&self) -> Result<PathBuf>;
     // US-14
@@ -200,7 +203,8 @@ pub struct ScenarioWorld {
     /// US-15: the scenario's film rolls (first, second, third).
     rolls: Vec<Vec<PathBuf>>,
     /// US-25: the library's rows (folder, photo, tag) and the printed status.
-    library_rows: Vec<(String, i64, Option<String>)>,
+    library_rows: Vec<crate::status::Row>,
+    cutoff: Option<(i32, u32, u32)>,
     status: Option<String>,
     driver: Arc<Mutex<dyn Driver>>,
 }
@@ -234,6 +238,7 @@ impl ScenarioWorld {
             todo_summary: None,
             rolls: Vec::new(),
             library_rows: Vec::new(),
+            cutoff: None,
             status: None,
             shots: Vec::new(),
             proposal_sizes: None,
@@ -2134,19 +2139,35 @@ const STATUS_ROOT: &str = "/photos";
 #[given("darktable's library holds these photos:")]
 fn library_holds(w: &mut ScenarioWorld, step: &gherkin::Step) {
     let table = step.table.as_ref().expect("a table");
+    let col = |name: &str| table.rows[0].iter().position(|h| h == name);
+    let (folder, photo, tags) = (
+        col("folder").unwrap(),
+        col("photo").unwrap(),
+        col("tags").unwrap(),
+    );
+    let taken = col("taken");
     for row in table.rows.iter().skip(1) {
-        let folder = format!("{STATUS_ROOT}/{}", row[0]);
-        let id: i64 = row[1].parse().expect("a photo number");
-        let tags: Vec<&str> = row[2].split(", ").filter(|t| !t.is_empty()).collect();
-        if tags.is_empty() {
-            w.library_rows.push((folder.clone(), id, None));
+        let dir = format!("{STATUS_ROOT}/{}", row[folder]);
+        let id: i64 = row[photo].parse().expect("a photo number");
+        let when = taken.filter(|&c| !row[c].is_empty()).map(|c| {
+            let d = crate::config::parse_date(&row[c]).expect("a date YYYY-MM-DD");
+            crate::status::darktable_time(d) + 12 * 3_600_000_000 // at noon
+        });
+        let list: Vec<&str> = row[tags].split(", ").filter(|t| !t.is_empty()).collect();
+        if list.is_empty() {
+            w.library_rows.push((dir.clone(), id, when, None));
         }
-        for t in tags {
+        for t in list {
             // as the library query gives them: other tags as no photoflow tag
             let tag = t.starts_with("photoflow|").then(|| t.to_string());
-            w.library_rows.push((folder.clone(), id, tag));
+            w.library_rows.push((dir.clone(), id, when, tag));
         }
     }
+}
+
+#[given(expr = "my configuration leaves out photos taken before {word}")]
+fn cutoff_configured(w: &mut ScenarioWorld, date: String) {
+    w.cutoff = Some(crate::config::parse_date(&date).expect("a date"));
 }
 
 #[when(expr = "I run {string}")]
@@ -2156,7 +2177,8 @@ fn run_status(w: &mut ScenarioWorld, cmd: String) {
         "photoflow status --all" => true,
         other => panic!("unknown command {other}"),
     };
-    let list = crate::status::summarize(w.library_rows.clone());
+    let cutoff = w.cutoff.map(crate::status::darktable_time);
+    let list = crate::status::summarize(w.library_rows.clone(), cutoff);
     w.status = Some(crate::status::format(&list, Path::new(STATUS_ROOT), all));
 }
 
@@ -2174,7 +2196,7 @@ fn it_prints(w: &mut ScenarioWorld, step: &gherkin::Step) {
 fn run_status_live(w: &mut ScenarioWorld, cmd: String) {
     assert_eq!(cmd, "photoflow status");
     let dir = w.with("darktable's configuration", |d| d.darktable_config());
-    let list = crate::status::read(&dir).unwrap_or_else(|e| panic!("{e:#}"));
+    let list = crate::status::read(&dir, None).unwrap_or_else(|e| panic!("{e:#}"));
     w.status = Some(crate::status::format(&list, Path::new("/"), false));
 }
 
@@ -2185,4 +2207,30 @@ fn status_lists_roll(w: &mut ScenarioWorld, a: String, b: String) {
     let status = w.status.clone().expect("a status");
     let want = format!("  {shown}\n    {a}\n    {b}\n");
     assert!(status.contains(&want), "no {want:?} in:\n{status}");
+}
+
+#[given(expr = "photoflow's configuration leaves out photos taken before {word}")]
+fn cutoff_in_darktable(w: &mut ScenarioWorld, date: String) {
+    w.with("set the cut-off date", |d| d.cutoff(Some(&date)));
+}
+
+#[when(expr = "I look at the to-do panel and press {string}")]
+fn look_and_press(w: &mut ScenarioWorld, button: String) {
+    show_folder(w);
+    w.with("press a button", |d| d.todo("press", &button));
+    w.todo_summary = Some(w.with("read the panel", |d| d.todo("summary", "")));
+}
+
+#[then("it shows the folder as left out")]
+fn panel_left_out(w: &mut ScenarioWorld) {
+    assert_eq!(w.todo_summary.as_deref(), Some("left out"));
+}
+
+#[then(expr = "photoflow status lists the folder as left out")]
+fn status_left_out(w: &mut ScenarioWorld) {
+    let dir = w.with("darktable's configuration", |d| d.darktable_config());
+    let list = crate::status::read(&dir, None).unwrap_or_else(|e| panic!("{e:#}"));
+    let folder = w.folder[0].parent().unwrap().to_string_lossy().to_string();
+    let f = list.iter().find(|f| f.path == folder).expect("the folder");
+    assert_eq!(f.state(), crate::status::State::LeftOut, "{f:?}");
 }

@@ -486,6 +486,8 @@ M.buttons = {
   ["dehaze on"] = function(images) retag(images, "photoflow|dehaze|", "on"); M.process(images) end,
   ["dehaze off"] = function(images) retag(images, "photoflow|dehaze|", "off"); M.process(images) end,
   ["process again"] = function(images) M.process(images) end,
+  ["leave this film roll out"] = function() M.leave_out(true) end,
+  ["take this film roll back in"] = function() M.leave_out(false) end,
 }
 
 -- which button groups a step shows besides the ones for any selection
@@ -519,24 +521,87 @@ local function processed(img)
   return false
 end
 
---- How many of the folder's photos the tool hasn't processed, and how many there are.
-function M.unprocessed()
-  local images = film_images(M.folder)
-  local n = 0
-  for _, img in ipairs(images) do if not processed(img) then n = n + 1 end end
-  return n, #images
+-- US-25: photos the owner doesn't use the tool on: tagged so, or taken before the date
+-- `leave_out_before` in photoflow's configuration file
+local LEFT_OUT = "photoflow|left out"
+
+local function config_path()
+  local p = dt.preferences.read(MODULE, "config", "string")
+  if p ~= "" then return (p:gsub("^~", os.getenv("HOME") or "~")) end
+  local base = os.getenv("XDG_CONFIG_HOME")
+  if not base or base == "" then base = (os.getenv("HOME") or "") .. "/.config" end
+  return base .. "/photoflow/config.toml"
 end
 
---- What the panel shows: "not processed", or "done" or one line per step "<name>\t<count>",
---- followed by "unprocessed\t<count>" when some photos aren't processed.
+--- The cut-off date as "YYYY:MM:DD" (darktable's EXIF date format), or nil.
+function M.leave_out_before()
+  local text = read(config_path()) or ""
+  for line in text:gmatch("[^\n]+") do
+    if line:match("^%s*%[") then break end -- only top-level keys
+    local y, m, d = line:match('^%s*leave_out_before%s*=%s*"(%d%d%d%d)%-(%d%d)%-(%d%d)"')
+    if y then return y .. ":" .. m .. ":" .. d end
+  end
+  return nil
+end
+
+local function taken(img)
+  local d = img.exif_datetime_taken or ""
+  return d:match("^%d%d%d%d:%d%d:%d%d") and d:sub(1, 10) or nil
+end
+
+--- The folder's photos: how many there are, processed, left out (and not processed), and
+--- neither. Photos without a capture date (stitched panoramas) count as taken at the folder's
+--- latest capture date.
+function M.counts()
+  local images = film_images(M.folder)
+  local cutoff = M.leave_out_before()
+  local latest = nil
+  for _, img in ipairs(images) do
+    local d = taken(img)
+    if d and (not latest or d > latest) then latest = d end
+  end
+  local c = { photos = #images, processed = 0, left_out = 0, unprocessed = 0 }
+  for _, img in ipairs(images) do
+    if processed(img) then
+      c.processed = c.processed + 1
+    else
+      local d = taken(img) or latest
+      if has_tag(img, LEFT_OUT) or (cutoff and d and d < cutoff) then
+        c.left_out = c.left_out + 1
+      else
+        c.unprocessed = c.unprocessed + 1
+      end
+    end
+  end
+  return c
+end
+
+--- "open", "done", "not processed" or "left out" (no photo processed, none left to process).
+function M.state(steps, c)
+  if #steps > 0 then return "open" end
+  if c.processed > 0 then return "done" end
+  if c.photos > 0 and c.unprocessed == 0 then return "left out" end
+  return "not processed"
+end
+
+--- Tags every photo of the folder "left out", or takes the tag away again.
+function M.leave_out(on)
+  for _, img in ipairs(film_images(M.folder)) do
+    if on then img:attach_tag(dt.tags.create(LEFT_OUT)) else detach_prefix(img, LEFT_OUT) end
+  end
+  if M.refresh then M.refresh() end
+end
+
+--- What the panel shows: "not processed", "left out", or "done" or one line per step
+--- "<name>\t<count>", followed by "unprocessed\t<count>" when some photos aren't processed.
 function M.summary()
-  local n, all = M.unprocessed()
-  if all > 0 and n == all then return "not processed" end
-  local steps = M.open_steps()
+  local steps, c = M.open_steps(), M.counts()
+  local state = M.state(steps, c)
+  if state == "not processed" or state == "left out" then return state end
   local lines = {}
-  if #steps == 0 then lines[1] = "done" end
+  if state == "done" then lines[1] = "done" end
   for _, s in ipairs(steps) do lines[#lines + 1] = s.name .. "\t" .. #s.images end
-  if n > 0 then lines[#lines + 1] = "unprocessed\t" .. n end
+  if c.unprocessed > 0 then lines[#lines + 1] = "unprocessed\t" .. c.unprocessed end
   return table.concat(lines, "\n")
 end
 
@@ -549,6 +614,11 @@ local function install_panel()
       clicked_callback = function(self) M.choose_step(self.tooltip) end }
   end
   local whole = nw("button") { label = "show whole folder", clicked_callback = function() M.show_folder() end }
+  local leave_out = nw("button") { label = "leave this film roll out", visible = false,
+    tooltip = "I don't use photoflow on these photos (tags them \"photoflow|left out\")",
+    clicked_callback = function() M.leave_out(true) end }
+  local take_back = nw("button") { label = "take this film roll back in", visible = false,
+    clicked_callback = function() M.leave_out(false) end }
   local function row(labels)
     local box = nw("box") { orientation = "horizontal" }
     for _, l in ipairs(labels) do
@@ -577,6 +647,8 @@ local function install_panel()
     header,
     steps_box,
     whole,
+    leave_out,
+    take_back,
     nw("section_label") { label = "chosen step" },
     groups.answer, groups.colour, groups.panorama, groups.done,
     nw("section_label") { label = "selected photos" },
@@ -592,13 +664,17 @@ local function install_panel()
     if not M.chosen then M.folder = current_folder() end
     local steps = M.open_steps()
     local folder = M.folder and M.folder.path:match("[^/]*$") or "no folder"
-    local n, all = M.unprocessed()
-    local state
-    if all > 0 and n == all then state = "not processed yet"
-    elseif #steps == 0 then state = "done, nothing open"
-    else state = "open steps" end
-    if n > 0 and n < all then
-      state = state .. " (" .. n .. (n == 1 and " photo" or " photos") .. " not processed)"
+    local c = M.counts()
+    local st = M.state(steps, c)
+    local state = ({ open = "open steps", done = "done, nothing open",
+      ["not processed"] = "not processed yet", ["left out"] = "left out" })[st]
+    if st ~= "not processed" and c.unprocessed > 0 then
+      state = state .. " (" .. c.unprocessed .. (c.unprocessed == 1 and " photo" or " photos") .. " not processed)"
+    end
+    leave_out.visible = st == "not processed"
+    take_back.visible = false
+    for _, img in ipairs(film_images(M.folder)) do
+      if has_tag(img, LEFT_OUT) then take_back.visible = true; break end
     end
     header.label = folder .. ": " .. state
     for i, b in ipairs(step_buttons) do
