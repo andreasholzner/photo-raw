@@ -554,6 +554,10 @@ impl Driver for App {
         Ok((stars.parse()?, red == "1"))
     }
 
+    fn darktable_config(&self) -> Result<PathBuf> {
+        Ok(self.work.join("darktable-config"))
+    }
+
     fn todo(&mut self, action: &str, arg: &str) -> Result<String> {
         self.lighttable()?;
         if action != "press" {

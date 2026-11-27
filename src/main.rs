@@ -53,6 +53,12 @@ enum Command {
         #[arg(required = true)]
         photos: Vec<PathBuf>,
     },
+    /// List the folders with open steps, from darktable's library (US-25)
+    Status {
+        /// Also list the folders that are done or not processed yet
+        #[arg(long)]
+        all: bool,
+    },
     /// Find where the land meets the sky in raw photos and print it (US-23)
     Horizon {
         /// Write a preview per photo into this directory (sky tinted blue, skyline yellow)
@@ -97,6 +103,11 @@ fn main() -> ExitCode {
         }
         Command::Selftest(Selftest::Accept) => selftest::accept(&cfg),
         Command::Process { handover, plan } => run_process(&cfg, &handover, &plan),
+        Command::Status { all } => {
+            let list = photoflow::status::read(&cfg.darktable_config_dir()?)?;
+            print!("{}", photoflow::status::format(&list, &cfg.photo_root, all));
+            Ok(true)
+        }
         Command::Horizon {
             preview,
             columns,

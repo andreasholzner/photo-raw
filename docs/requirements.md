@@ -79,7 +79,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-22](#us-22--dehaze-proposal-for-long-range-views)           | ⏳     | Dehaze proposal for long-range views           | [Automatic editing](#automatic-editing)         |
 | [US-23](#us-23--horizon-line-per-photo)                         | ✅     | Horizon line per photo                         | [Automatic editing](#automatic-editing)         |
 | [US-24](#us-24--noise-aware-aurora-brightness)                  | ⏳     | Noise-aware aurora brightness                  | [Automatic editing](#automatic-editing)         |
-| [US-25](#us-25--status-in-the-terminal)                         | ⏳     | Status in the terminal                         | [darktable integration](#darktable-integration) |
+| [US-25](#us-25--status-in-the-terminal)                         | 🚧     | Status in the terminal                         | [darktable integration](#darktable-integration) |
 
 ### Maintaining this file
 
@@ -412,8 +412,11 @@ writes darktable's databases from outside.
 
 ### US-25 — Status in the terminal
 
-**Backlog ⏳** — As the owner, I get a list of all folders with open steps in the terminal,
+**In progress 🚧** — As the owner, I get a list of all folders with open steps in the terminal,
 also without darktable running.
 
-**Notes:** Not needed for the owner's workflow while the to-do panel lists the film rolls with
-open steps (US-15); split off from US-15 (owner, 2026-11-27).
+**Acceptance criteria:** [us-25-status-in-the-terminal.feature](../features/us-25-status-in-the-terminal.feature)
+
+**Notes:** Split off from US-15 (owner, 2026-11-27).
+
+**Decisions:** US-25 → ADR-0001, ADR-0002

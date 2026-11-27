@@ -52,6 +52,10 @@ pub const FEATURES: &[(&str, &str)] = &[
         include_str!("../../features/us-15-status-across-the-collection.feature"),
     ),
     (
+        "us-25-status-in-the-terminal.feature",
+        include_str!("../../features/us-25-status-in-the-terminal.feature"),
+    ),
+    (
         "us-21-night-auto-edit.feature",
         include_str!("../../features/us-21-night-auto-edit.feature"),
     ),
@@ -107,6 +111,8 @@ pub trait Driver: Send {
     fn tag_photo(&mut self, photo: &Path, tag: &str) -> Result<()>;
     /// The photo under test's rating and red colour label; sets them first when given.
     fn meta(&mut self, set: Option<(u8, bool)>) -> Result<(u8, bool)>;
+    /// darktable's configuration directory, with its library (US-25; only against darktable).
+    fn darktable_config(&self) -> Result<PathBuf>;
     // US-14
     /// A command of the to-do panel, as photoflow's script carries it out: "show <photo>",
     /// "choose <step>", "press <button>", "summary", "started" (only against darktable).
@@ -193,6 +199,9 @@ pub struct ScenarioWorld {
     todo_summary: Option<String>,
     /// US-15: the scenario's film rolls (first, second, third).
     rolls: Vec<Vec<PathBuf>>,
+    /// US-25: the library's rows (folder, photo, tag) and the printed status.
+    library_rows: Vec<(String, i64, Option<String>)>,
+    status: Option<String>,
     driver: Arc<Mutex<dyn Driver>>,
 }
 
@@ -224,6 +233,8 @@ impl ScenarioWorld {
             answer_tags: Vec::new(),
             todo_summary: None,
             rolls: Vec::new(),
+            library_rows: Vec::new(),
+            status: None,
             shots: Vec::new(),
             proposal_sizes: None,
             skyline: None,
@@ -2111,4 +2122,67 @@ fn shows_roll(w: &mut ScenarioWorld, which: String) {
 fn panel_lists_now(w: &mut ScenarioWorld, a: String, na: usize, b: String, nb: usize) {
     w.todo_summary = Some(w.with("read the panel", |d| d.todo("summary", "")));
     panel_lists(w, a, na, b, nb);
+}
+
+// ---------------------------------------------------------------------------------------------
+// US-25 — Status in the terminal
+// ---------------------------------------------------------------------------------------------
+
+/// The photo root of the US-25 examples.
+const STATUS_ROOT: &str = "/photos";
+
+#[given("darktable's library holds these photos:")]
+fn library_holds(w: &mut ScenarioWorld, step: &gherkin::Step) {
+    let table = step.table.as_ref().expect("a table");
+    for row in table.rows.iter().skip(1) {
+        let folder = format!("{STATUS_ROOT}/{}", row[0]);
+        let id: i64 = row[1].parse().expect("a photo number");
+        let tags: Vec<&str> = row[2].split(", ").filter(|t| !t.is_empty()).collect();
+        if tags.is_empty() {
+            w.library_rows.push((folder.clone(), id, None));
+        }
+        for t in tags {
+            // as the library query gives them: other tags as no photoflow tag
+            let tag = t.starts_with("photoflow|").then(|| t.to_string());
+            w.library_rows.push((folder.clone(), id, tag));
+        }
+    }
+}
+
+#[when(expr = "I run {string}")]
+fn run_status(w: &mut ScenarioWorld, cmd: String) {
+    let all = match cmd.as_str() {
+        "photoflow status" => false,
+        "photoflow status --all" => true,
+        other => panic!("unknown command {other}"),
+    };
+    let list = crate::status::summarize(w.library_rows.clone());
+    w.status = Some(crate::status::format(&list, Path::new(STATUS_ROOT), all));
+}
+
+#[then("it prints:")]
+fn it_prints(w: &mut ScenarioWorld, step: &gherkin::Step) {
+    let want = step.docstring.as_ref().expect("a docstring");
+    let want = want.strip_prefix('\n').unwrap_or(want);
+    assert_eq!(
+        w.status.as_deref().map(str::trim_end),
+        Some(want.trim_end())
+    );
+}
+
+#[when(expr = "I run {string} on the library of the running darktable")]
+fn run_status_live(w: &mut ScenarioWorld, cmd: String) {
+    assert_eq!(cmd, "photoflow status");
+    let dir = w.with("darktable's configuration", |d| d.darktable_config());
+    let list = crate::status::read(&dir).unwrap_or_else(|e| panic!("{e:#}"));
+    w.status = Some(crate::status::format(&list, Path::new("/"), false));
+}
+
+#[then(expr = "it lists the first film roll with {string} and {string}")]
+fn status_lists_roll(w: &mut ScenarioWorld, a: String, b: String) {
+    let dir = roll_dir(w, "first");
+    let shown = dir.trim_start_matches('/');
+    let status = w.status.clone().expect("a status");
+    let want = format!("  {shown}\n    {a}\n    {b}\n");
+    assert!(status.contains(&want), "no {want:?} in:\n{status}");
 }

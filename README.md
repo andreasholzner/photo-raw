@@ -58,6 +58,16 @@ private copy of your configuration, its own library and copies of one raw of the
 Scenarios that can't run unattended are listed at the end as manual checks. Your library,
 configuration and photos are not touched by either part.
 
+## Status
+
+```sh
+photoflow status          # folders with open steps, and what is open in each
+photoflow status --all    # also the folders that are done or not processed yet
+```
+
+reads darktable's library (only reads it; also while darktable is open) and lists the open steps
+per folder. Folders below the photo root are shown by their name there.
+
 ## Horizon
 
 ```sh

@@ -24,3 +24,4 @@ pub mod scenarios;
 pub mod scene;
 pub mod selftest;
 pub mod sidecar;
+pub mod status;

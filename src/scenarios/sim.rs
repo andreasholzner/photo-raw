@@ -481,6 +481,10 @@ impl Driver for Sim {
         anyhow::bail!("ratings and colour labels aren't simulated")
     }
 
+    fn darktable_config(&self) -> Result<PathBuf> {
+        anyhow::bail!("darktable's library isn't simulated")
+    }
+
     fn todo(&mut self, action: &str, _: &str) -> Result<String> {
         anyhow::bail!("not simulated: the to-do panel's {action}")
     }
