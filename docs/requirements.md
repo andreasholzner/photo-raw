@@ -65,7 +65,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-8](#us-8--only-touch-what-was-handed-over)                  | ✅     | Only touch what was handed over                | [Automatic editing](#automatic-editing)         |
 | [US-9](#us-9--day-auto-edit)                                    | ✅     | Day auto-edit                                  | [Automatic editing](#automatic-editing)         |
 | [US-10](#us-10--aurora-auto-edit)                               | ✅     | Aurora auto-edit                               | [Automatic editing](#automatic-editing)         |
-| [US-11](#us-11--gradient-filter-proposal)                       | 📋     | Gradient filter proposal                       | [Automatic editing](#automatic-editing)         |
+| [US-11](#us-11--gradient-filter-proposal)                       | 🚧     | Gradient filter proposal                       | [Automatic editing](#automatic-editing)         |
 | [US-12](#us-12--panorama-sets)                                  | ✅     | Panorama sets                                  | [Panoramas](#panoramas)                         |
 | [US-13](#us-13--stitch-panoramas)                               | 📋     | Stitch panoramas                               | [Panoramas](#panoramas)                         |
 | [US-14](#us-14--to-do-panel-in-darktable)                       | 📋     | To-do panel in darktable                       | [darktable integration](#darktable-integration) |
@@ -255,7 +255,7 @@ comparison duplicates go to a few photos of an undecided night, at least 20 % of
 
 ### US-11 — Gradient filter proposal
 
-**Planned 📋** — As the owner, I want a graduated filter proposed where the sky is much brighter
+**In progress 🚧** — As the owner, I want a graduated filter proposed where the sky is much brighter
 than the land.
 
 **Notes:** Applied as a separate, easily removed step and listed for confirmation. Density and

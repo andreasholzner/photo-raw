@@ -58,6 +58,9 @@ enum Command {
         /// Write a preview per photo into this directory (sky tinted blue, skyline yellow)
         #[arg(long)]
         preview: Option<PathBuf>,
+        /// Also print the skyline per column (development aid, US-11)
+        #[arg(long, hide = true)]
+        columns: bool,
         /// Raw photos
         #[arg(required = true)]
         photos: Vec<PathBuf>,
@@ -94,7 +97,11 @@ fn main() -> ExitCode {
         }
         Command::Selftest(Selftest::Accept) => selftest::accept(&cfg),
         Command::Process { handover, plan } => run_process(&cfg, &handover, &plan),
-        Command::Horizon { preview, photos } => run_horizon(&cfg, preview.as_deref(), &photos),
+        Command::Horizon {
+            preview,
+            columns,
+            photos,
+        } => run_horizon(&cfg, preview.as_deref(), columns, &photos),
         Command::NightEdit { out, base, photos } => {
             run_night_edit(&cfg, &out, base.as_deref(), &photos)
         }
@@ -130,6 +137,7 @@ fn run_process(
 fn run_horizon(
     cfg: &config::Config,
     preview: Option<&std::path::Path>,
+    columns: bool,
     photos: &[PathBuf],
 ) -> anyhow::Result<bool> {
     let data = cfg.data_dir()?;
@@ -155,6 +163,14 @@ fn run_horizon(
                     _ => "no sky".to_string(),
                 };
                 println!("{}: {what}", raw.display());
+                if columns {
+                    let c: Vec<String> = line
+                        .columns
+                        .iter()
+                        .map(|c| c.map_or("-".to_string(), |y| format!("{y:.4}")))
+                        .collect();
+                    println!("columns: {}", c.join(" "));
+                }
                 if let Some(dir) = preview {
                     let name = raw.file_name().unwrap_or_default().to_string_lossy();
                     photoflow::horizon::preview(&img, &line, &dir.join(format!("{name}.png")))?;
