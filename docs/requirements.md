@@ -79,6 +79,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-22](#us-22--dehaze-proposal-for-long-range-views)           | ⏳     | Dehaze proposal for long-range views           | [Automatic editing](#automatic-editing)         |
 | [US-23](#us-23--horizon-line-per-photo)                         | ✅     | Horizon line per photo                         | [Automatic editing](#automatic-editing)         |
 | [US-24](#us-24--noise-aware-aurora-brightness)                  | ⏳     | Noise-aware aurora brightness                  | [Automatic editing](#automatic-editing)         |
+| [US-25](#us-25--status-in-the-terminal)                         | ⏳     | Status in the terminal                         | [darktable integration](#darktable-integration) |
 
 ### Maintaining this file
 
@@ -371,10 +372,13 @@ it. Processing after an import, and switching it off, is US-8's.
 
 ### US-15 — Status across the collection
 
-**Planned 📋** — As the owner, I get a list of all folders with open steps, so nothing is
-forgotten between editing sessions.
+**Planned 📋** — As the owner, I see in darktable which other film rolls still have open steps,
+so nothing is forgotten between editing sessions.
 
-**Acceptance criteria:** A terminal command lists every folder with open steps and what they are.
+**Notes:** The owner works on one film roll at a time; its own steps are in the to-do panel
+(US-14). A second section of the panel lists every other film roll with open steps, with the
+number of steps and photos, and opens it in the lighttable when clicked. The list is found from
+the open-step tags, not by going through the whole library. A listing in the terminal is US-25.
 
 **Decisions:** US-15 → ADR-0002
 
@@ -404,3 +408,11 @@ create, are a documented one-time manual step. The tool runs next to an open dar
 writes darktable's databases from outside.
 
 **Decisions:** US-17 → ADR-0005
+
+### US-25 — Status in the terminal
+
+**Backlog ⏳** — As the owner, I get a list of all folders with open steps in the terminal,
+also without darktable running.
+
+**Notes:** Not needed for the owner's workflow while the to-do panel lists the film rolls with
+open steps (US-15); split off from US-15 (owner, 2026-11-27).
