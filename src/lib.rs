@@ -23,5 +23,6 @@ pub mod reference_set;
 pub mod scenarios;
 pub mod scene;
 pub mod selftest;
+pub mod setup;
 pub mod sidecar;
 pub mod status;

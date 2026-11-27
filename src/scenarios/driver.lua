@@ -226,6 +226,23 @@ function commands.apply_style_version(name, path, index)
   error("no version " .. index .. " of " .. path)
 end
 
+-- US-17: "styles" (darktable's style names), "program" (the program photoflow's script runs),
+-- "before" (darktable's styles before the script's import), "imported" (the styles it imported)
+function commands.installed(what)
+  if what == "styles" then
+    local out = {}
+    for _, st in ipairs(dt.styles) do out[#out + 1] = st.name end
+    return table.concat(out, "\31")
+  elseif what == "program" then
+    return photoflow.program()
+  elseif what == "before" then
+    return table.concat(photoflow.styles_before, "\31")
+  elseif what == "imported" then
+    return table.concat(photoflow.styles_imported, "\31")
+  end
+  error("unknown: " .. tostring(what))
+end
+
 function commands.tags_of(path)
   local out = {}
   for _, t in ipairs(image(path):get_tags()) do out[#out + 1] = t.name end

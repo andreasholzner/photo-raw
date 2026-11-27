@@ -59,6 +59,8 @@ enum Command {
         #[arg(long)]
         all: bool,
     },
+    /// Install or update photoflow's darktable script and styles (restart darktable afterwards)
+    Setup,
     /// Find where the land meets the sky in raw photos and print it (US-23)
     Horizon {
         /// Write a preview per photo into this directory (sky tinted blue, skyline yellow)
@@ -95,7 +97,11 @@ enum Selftest {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    if let Command::Setup = cli.command {
+        return report(setup(cli.config.as_deref()).map(|()| true));
+    }
     let result = config::Config::load(cli.config.as_deref()).and_then(|cfg| match cli.command {
+        Command::Setup => unreachable!(),
         Command::Selftest(Selftest::Init { force }) => selftest::init(&cfg, force),
         Command::Selftest(Selftest::Run) => selftest::run(&cfg),
         Command::Selftest(Selftest::Scenarios { only }) => {
@@ -124,6 +130,10 @@ fn main() -> ExitCode {
             photos,
         } => run_aurora_edit(&cfg, violet, &out, base.as_deref(), &photos),
     });
+    report(result)
+}
+
+fn report(result: anyhow::Result<bool>) -> ExitCode {
     match result {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(1),
@@ -132,6 +142,32 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// Installs the darktable script and styles for this program (US-17); without a configuration
+/// it writes the example one for the owner to complete.
+fn setup(config_file: Option<&std::path::Path>) -> anyhow::Result<()> {
+    let path = config::Config::path(config_file)?;
+    let dt_config = if path.is_file() {
+        config::Config::load(Some(&path))?.darktable_config_dir()?
+    } else {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&path, config::EXAMPLE)?;
+        println!(
+            "wrote the configuration {}: set photo_root in it to the folder with your trip folders",
+            path.display()
+        );
+        config::default_darktable_config_dir()?
+    };
+    let program = std::env::current_exe()?;
+    let program = program.canonicalize().unwrap_or(program);
+    for line in photoflow::setup::install(&dt_config, &program)? {
+        println!("{line}");
+    }
+    println!("Restart darktable to load the script.");
+    Ok(())
 }
 
 fn run_process(

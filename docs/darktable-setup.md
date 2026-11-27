@@ -1,8 +1,8 @@
 # darktable setup
 
-One-time steps in darktable that photoflow can't do itself. Once the Lua script exists, it
-imports the styles automatically (US-17); the export preset stays a manual step because
-darktable's Lua API can't create export presets.
+One-time steps in darktable that photoflow can't do itself. photoflow's styles are imported by
+its darktable script, installed with `photoflow setup` (US-17); the export preset stays a manual
+step because darktable's Lua API can't create export presets.
 
 ## Print export with sharpening (US-5)
 
@@ -15,8 +15,8 @@ exporting them with the new one sharpens them twice.
 | contains a sharpen step (all edits up to 2026) | **Fotobuch** (unchanged) |
 | no sharpen step (new edits) | **Fotobuch (neu)** |
 
-1. **Import the style** (only until the Lua script does it): lighttable → styles module →
-   import → `darktable/styles/photoflow Druck v1.dtstyle` from this repository.
+1. **Check the style:** after `photoflow setup` and a restart of darktable, the styles module
+   lists "photoflow Druck v1".
 2. **Create the export preset:** in the export module, load the preset "Fotobuch", change only
    the style to "photoflow Druck v1" (mode: append), and save it as a new preset
    "Fotobuch (neu)". Everything else stays as in "Fotobuch": JPEG, full size, high quality,

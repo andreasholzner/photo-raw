@@ -56,6 +56,10 @@ pub const FEATURES: &[(&str, &str)] = &[
         include_str!("../../features/us-25-status-in-the-terminal.feature"),
     ),
     (
+        "us-17-installation-on-the-owners-machine.feature",
+        include_str!("../../features/us-17-installation-on-the-owners-machine.feature"),
+    ),
+    (
         "us-21-night-auto-edit.feature",
         include_str!("../../features/us-21-night-auto-edit.feature"),
     ),
@@ -120,6 +124,11 @@ pub trait Driver: Send {
     /// A command of the to-do panel, as photoflow's script carries it out: "show <photo>",
     /// "choose <step>", "press <button>", "summary", "started" (only against darktable).
     fn todo(&mut self, action: &str, arg: &str) -> Result<String>;
+    // US-17
+    /// What darktable got from photoflow setup: "styles" (all style names, separated by \x1f),
+    /// "before" (the styles before the script imported photoflow's), "imported", "program" (the
+    /// program the script runs) (only against darktable).
+    fn installed(&mut self, what: &str) -> Result<String>;
     /// Fingerprints of the photos' edits (their sidecars, as darktable writes them) and their tags.
     fn edits(&mut self, photos: &[PathBuf]) -> Result<Vec<(String, Vec<String>)>>;
 
@@ -206,6 +215,8 @@ pub struct ScenarioWorld {
     library_rows: Vec<crate::status::Row>,
     cutoff: Option<(i32, u32, u32)>,
     status: Option<String>,
+    /// US-17: a darktable configuration directory photoflow setup is run on.
+    setup_dir: Option<PathBuf>,
     driver: Arc<Mutex<dyn Driver>>,
 }
 
@@ -240,6 +251,7 @@ impl ScenarioWorld {
             library_rows: Vec::new(),
             cutoff: None,
             status: None,
+            setup_dir: None,
             shots: Vec::new(),
             proposal_sizes: None,
             skyline: None,
@@ -2233,4 +2245,162 @@ fn status_left_out(w: &mut ScenarioWorld) {
     let folder = w.folder[0].parent().unwrap().to_string_lossy().to_string();
     let f = list.iter().find(|f| f.path == folder).expect("the folder");
     assert_eq!(f.state(), crate::status::State::LeftOut, "{f:?}");
+}
+
+// US-17
+
+/// The program photoflow setup is run with in the scenarios without darktable.
+const SETUP_PROGRAM: &str = "/home/owner/.local/bin/photoflow";
+
+fn setup_dir(w: &mut ScenarioWorld) -> PathBuf {
+    w.setup_dir
+        .get_or_insert_with(|| {
+            static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let d = std::env::temp_dir()
+                .join(format!("photoflow-setup-{}-{n}", std::process::id()))
+                .join("darktable");
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            d
+        })
+        .clone()
+}
+
+fn luarc(w: &mut ScenarioWorld) -> String {
+    std::fs::read_to_string(setup_dir(w).join("luarc")).unwrap_or_default()
+}
+
+#[given("a darktable configuration without photoflow's script")]
+fn dt_config_without_photoflow(w: &mut ScenarioWorld) {
+    let d = setup_dir(w);
+    std::fs::write(d.join("darktablerc"), "write_sidecar_files=on import\n").unwrap();
+}
+
+#[given(expr = "a darktable configuration whose luarc loads my script {string}")]
+fn dt_config_with_luarc(w: &mut ScenarioWorld, script: String) {
+    let d = setup_dir(w);
+    std::fs::write(d.join("luarc"), format!("require \"{script}\"")).unwrap();
+}
+
+#[given("a darktable configuration with an older photoflow script")]
+fn dt_config_with_old_script(w: &mut ScenarioWorld) {
+    let d = setup_dir(w);
+    std::fs::create_dir_all(d.join("lua")).unwrap();
+    std::fs::write(
+        d.join("lua/photoflow.lua"),
+        "-- an older photoflow script\n",
+    )
+    .unwrap();
+    std::fs::write(d.join("luarc"), "require \"photoflow\"\n").unwrap();
+}
+
+fn run_setup(w: &mut ScenarioWorld) {
+    let d = setup_dir(w);
+    crate::setup::install(&d, Path::new(SETUP_PROGRAM)).unwrap_or_else(|e| panic!("{e:#}"));
+}
+
+#[when("I run photoflow setup")]
+fn setup_once(w: &mut ScenarioWorld) {
+    run_setup(w);
+}
+
+#[when("I run photoflow setup twice")]
+fn setup_twice(w: &mut ScenarioWorld) {
+    run_setup(w);
+    run_setup(w);
+}
+
+fn photoflow_requires(rc: &str) -> usize {
+    rc.lines()
+        .filter(|l| l.trim() == "require \"photoflow\"")
+        .count()
+}
+
+#[then("darktable loads photoflow's script")]
+fn loads_script(w: &mut ScenarioWorld) {
+    let rc = luarc(w);
+    assert_eq!(photoflow_requires(&rc), 1, "luarc:\n{rc}");
+    assert!(setup_dir(w).join("lua/photoflow.lua").is_file());
+}
+
+#[then(expr = "the luarc still loads {string}")]
+fn luarc_keeps(w: &mut ScenarioWorld, script: String) {
+    let rc = luarc(w);
+    assert!(
+        rc.lines()
+            .any(|l| l.trim() == format!("require \"{script}\"")),
+        "luarc:\n{rc}"
+    );
+}
+
+#[then("it loads photoflow's script once")]
+fn luarc_once(w: &mut ScenarioWorld) {
+    let rc = luarc(w);
+    assert_eq!(photoflow_requires(&rc), 1, "luarc:\n{rc}");
+}
+
+#[then("the script runs the program photoflow setup was run with")]
+fn script_runs_program(w: &mut ScenarioWorld) {
+    if w.setup_dir.is_some() {
+        let script = std::fs::read_to_string(setup_dir(w).join("lua/photoflow.lua")).unwrap();
+        let line = format!("local INSTALLED = \"{SETUP_PROGRAM}\"");
+        assert!(script.contains(&line), "no {line:?} in the script");
+    } else {
+        let program = w.with("the script's program", |d| d.installed("program"));
+        let exe = std::env::current_exe().unwrap();
+        assert_eq!(Path::new(&program), exe);
+    }
+}
+
+#[then("photoflow's styles lie next to the script")]
+fn styles_next_to_script(w: &mut ScenarioWorld) {
+    let dir = setup_dir(w).join(crate::setup::STYLES_DIR);
+    for (name, text) in crate::setup::STYLES {
+        let file = dir.join(format!("{name}.dtstyle"));
+        assert_eq!(
+            std::fs::read_to_string(&file).ok().as_deref(),
+            Some(*text),
+            "{}",
+            file.display()
+        );
+    }
+}
+
+#[then("the script is the one built into the program")]
+fn script_is_current(w: &mut ScenarioWorld) {
+    let script = std::fs::read_to_string(setup_dir(w).join("lua/photoflow.lua")).unwrap();
+    assert_eq!(script, crate::setup::script(Path::new(SETUP_PROGRAM)));
+}
+
+#[given("darktable was started after photoflow setup, without photoflow's styles")]
+fn started_after_setup(w: &mut ScenarioWorld) {
+    // the test darktable is always prepared that way (scenarios/app.rs); check the import ran
+    let imported = w.with("the styles imported", |d| d.installed("imported"));
+    for (name, _) in crate::setup::STYLES {
+        assert!(
+            imported.split('\u{1f}').any(|s| s == *name),
+            "{name} not imported: {imported:?}"
+        );
+    }
+}
+
+#[then(expr = "darktable has the style {string}")]
+fn has_style(w: &mut ScenarioWorld, name: String) {
+    let styles = w.with("darktable's styles", |d| d.installed("styles"));
+    assert!(styles.split('\u{1f}').any(|s| s == name), "no style {name}");
+}
+
+#[then("darktable still has all the styles it had before")]
+fn styles_kept(w: &mut ScenarioWorld) {
+    let before = w.with("darktable's styles before", |d| d.installed("before"));
+    let styles = w.with("darktable's styles", |d| d.installed("styles"));
+    let now: std::collections::BTreeSet<&str> = styles.split('\u{1f}').collect();
+    assert!(
+        before.split('\u{1f}').count() > 1,
+        "no styles before: {before:?}"
+    );
+    for name in before.split('\u{1f}').filter(|n| !n.is_empty()) {
+        assert!(now.contains(name), "the style {name} is gone");
+    }
 }

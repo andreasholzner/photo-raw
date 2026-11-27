@@ -79,11 +79,16 @@ impl Default for SelftestConfig {
 }
 
 impl Config {
+    /// The configuration file: `path`, or the default one.
+    pub fn path(path: Option<&Path>) -> Result<PathBuf> {
+        match path {
+            Some(p) => Ok(p.to_path_buf()),
+            None => Ok(xdg_dir("XDG_CONFIG_HOME", ".config")?.join("photoflow/config.toml")),
+        }
+    }
+
     pub fn load(path: Option<&Path>) -> Result<Self> {
-        let path = match path {
-            Some(p) => p.to_path_buf(),
-            None => xdg_dir("XDG_CONFIG_HOME", ".config")?.join("photoflow/config.toml"),
-        };
+        let path = Self::path(path)?;
         if !path.is_file() {
             bail!(
                 "no configuration at {}\nCreate it, for example:\n\n{EXAMPLE}",
@@ -135,9 +140,14 @@ impl Config {
     pub fn darktable_config_dir(&self) -> Result<PathBuf> {
         match &self.darktable.config_dir {
             Some(d) => Ok(d.clone()),
-            None => Ok(xdg_dir("XDG_CONFIG_HOME", ".config")?.join("darktable")),
+            None => default_darktable_config_dir(),
         }
     }
+}
+
+/// darktable's configuration directory when the configuration names none.
+pub fn default_darktable_config_dir() -> Result<PathBuf> {
+    Ok(xdg_dir("XDG_CONFIG_HOME", ".config")?.join("darktable"))
 }
 
 /// A date "YYYY-MM-DD".

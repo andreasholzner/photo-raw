@@ -71,7 +71,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-14](#us-14--to-do-panel-in-darktable)                       | 🚧     | To-do panel in darktable                       | [darktable integration](#darktable-integration) |
 | [US-15](#us-15--status-across-the-collection)                   | 🚧     | Status across the collection                   | [darktable integration](#darktable-integration) |
 | [US-16](#us-16--optional-export-step)                           | 📋     | Optional export step                           | [darktable integration](#darktable-integration) |
-| [US-17](#us-17--installation-on-the-owners-machine)             | 📋     | Installation on the owner's machine            | [darktable integration](#darktable-integration) |
+| [US-17](#us-17--installation-on-the-owners-machine)             | 🚧     | Installation on the owner's machine            | [darktable integration](#darktable-integration) |
 | [US-18](#us-18--aurora-base-pipeline)                           | ✅     | Aurora base pipeline                           | [Foundation](#foundation)                       |
 | [US-19](#us-19--own-edits-recognised-after-a-darktable-upgrade) | 📋     | Own edits recognised after a darktable upgrade | [Automatic editing](#automatic-editing)         |
 | [US-20](#us-20--self-test-checks-darktable-behaviour)           | ✅     | Self-test checks darktable behaviour           | [Foundation](#foundation)                       |
@@ -402,15 +402,20 @@ still to be checked.
 
 ### US-17 — Installation on the owner's machine
 
-**Planned 📋** — As the owner, I install and update the tool, its darktable script and its
+**In progress 🚧** — As the owner, I install and update the tool, its darktable script and its
 darktable styles simply on Manjaro.
 
-**Acceptance criteria:** One documented way to install and update the binary (e.g. a PKGBUILD) and
-the Lua script (e.g. through darktable's script manager from the repository). The styles kept in the
+**Acceptance criteria:** The program is one binary that I copy into my `$PATH`; no package.
+`photoflow setup` installs or updates the darktable script built into the program, so program
+and script always come from the same version, and makes darktable load it. The styles kept in the
 repository are imported by the Lua script at darktable start when missing or outdated, under
 versioned names; the owner's own styles stay untouched. Export presets, which the Lua API cannot
 create, are a documented one-time manual step. The tool runs next to an open darktable and never
 writes darktable's databases from outside.
+
+**Notes:** A package (PKGBUILD) and darktable's script manager are not needed (owner,
+2026-11-27). Specified in
+[us-17-installation-on-the-owners-machine.feature](../features/us-17-installation-on-the-owners-machine.feature).
 
 **Decisions:** US-17 → ADR-0005
 

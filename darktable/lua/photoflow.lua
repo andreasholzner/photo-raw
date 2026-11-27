@@ -14,6 +14,10 @@
 
   The to-do panel (US-14) in the lighttable lists the open steps of the folder on screen and
   carries the buttons that answer or finish them.
+
+  Installed by `photoflow setup` (US-17), which writes this script, records the program's path
+  in INSTALLED below and puts photoflow's styles next to it; the script imports the styles that
+  darktable doesn't have yet when darktable starts.
 ]]
 
 local dt = require "darktable"
@@ -22,9 +26,11 @@ local MODULE = "photoflow"
 local TOUCH_TAG = "photoflow|touch"
 local CLEARED = { "photoflow|class|", "photoflow|open|", "photoflow|left alone|" }
 local EDIT = "photoflow|edit|"
+local INSTALLED = nil -- the program's path, set by photoflow setup
+local STYLES_DIR = "photoflow-styles" -- in darktable's configuration directory
 
 dt.preferences.register(MODULE, "binary", "string", "photoflow: program",
-  "path of the photoflow program", "photoflow")
+  "path of the photoflow program; empty: the one photoflow setup was run with", "")
 dt.preferences.register(MODULE, "config", "string", "photoflow: configuration file",
   "empty: photoflow's default (~/.config/photoflow/config.toml)", "")
 dt.preferences.register(MODULE, "after_import", "bool", "photoflow: process imported photos",
@@ -44,6 +50,36 @@ local function quote(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
 local function raw_path(img) return img.path .. "/" .. img.filename end
 
 local function has_prefix(s, p) return s:sub(1, #p) == p end
+
+--- The photoflow program the script runs.
+function M.program()
+  local p = dt.preferences.read(MODULE, "binary", "string")
+  if p ~= "" and p ~= "photoflow" then return p end
+  return INSTALLED or "photoflow"
+end
+
+--- Imports the styles photoflow setup put next to the script that darktable doesn't have yet;
+--- their names carry a version, so a changed style comes in under a new name and the owner's
+--- styles and older versions stay untouched. Returns the names imported.
+function M.import_styles()
+  local dir = dt.configuration.config_dir .. "/" .. STYLES_DIR
+  local have, imported = {}, {}
+  M.styles_before = {}
+  for _, st in ipairs(dt.styles) do have[st.name] = true; M.styles_before[#M.styles_before + 1] = st.name end
+  local ls = io.popen("ls -1 " .. quote(dir) .. " 2>/dev/null")
+  if not ls then return imported end
+  for file in ls:lines() do
+    local name = file:match("^(.*)%.dtstyle$")
+    if name and not have[name] then
+      local ok, err = pcall(dt.styles.import, dir .. "/" .. file)
+      if ok then imported[#imported + 1] = name
+      else dt.print_error("photoflow: cannot import the style " .. file .. ": " .. tostring(err)) end
+    end
+  end
+  ls:close()
+  return imported
+end
+M.styles_imported = M.import_styles()
 
 -- Waits until every sidecar does (want == true) or doesn't contain the touch tag. Returns the
 -- images whose sidecar didn't get there within 30 s.
@@ -165,7 +201,7 @@ local function run(images, job)
   local f = assert(io.open(handover, "w")); f:write(table.concat(lines, "\n"), "\n"); f:close()
 
   local config = dt.preferences.read(MODULE, "config", "string")
-  local cmd = quote(dt.preferences.read(MODULE, "binary", "string"))
+  local cmd = quote(M.program())
     .. (config ~= "" and (" --config " .. quote(config)) or "")
     .. " process " .. quote(handover) .. " " .. quote(plan)
     .. " 2>>" .. quote(dt.configuration.tmp_dir .. "/photoflow.log")

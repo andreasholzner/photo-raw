@@ -49,11 +49,8 @@ fn end_leftover(work: &Path) {
 }
 
 const DRIVER_LUA: &str = include_str!("driver.lua");
-/// photoflow's own darktable script, loaded next to the driver.
-const PHOTOFLOW_LUA: &str = include_str!("../../darktable/lua/photoflow.lua");
 /// The style applied "by hand" in the lighttable.
 const STYLE_NAME: &str = "photoflow Druck v1";
-const STYLE_FILE: &str = include_str!("../../darktable/styles/photoflow Druck v1.dtstyle");
 
 pub struct App {
     child: Child,
@@ -74,6 +71,16 @@ pub struct App {
     renderer: Option<crate::darktable::Darktable>,
     /// photoflow's configuration file the script runs the tool with.
     config_file: String,
+}
+
+/// Removes photoflow's styles from a copy of darktable's data.db.
+fn without_photoflow_styles(data: &Path) -> Result<()> {
+    let db = rusqlite::Connection::open(data)?;
+    db.execute_batch(
+        "DELETE FROM style_items WHERE styleid IN (SELECT id FROM styles WHERE name LIKE 'photoflow %');
+         DELETE FROM styles WHERE name LIKE 'photoflow %';",
+    )
+    .with_context(|| format!("cannot remove photoflow's styles from {}", data.display()))
 }
 
 fn sidecar_of(raw: &Path) -> PathBuf {
@@ -110,18 +117,20 @@ impl App {
         std::fs::write(config.join("darktablerc"), without_welcome_screen(&rc))?;
         if owner.join("data.db").is_file() {
             std::fs::copy(owner.join("data.db"), config.join("data.db"))?;
+            // photoflow's styles come in through the script's import at the start (US-17)
+            without_photoflow_styles(&config.join("data.db"))?;
         }
         if owner.join("color").is_dir() {
             copy_dir(&owner.join("color"), &config.join("color"))?;
         }
         std::fs::write(config.join("lua/photoflow_selftest.lua"), DRIVER_LUA)?;
-        std::fs::write(config.join("lua/photoflow.lua"), PHOTOFLOW_LUA)?;
+        // photoflow's script and styles as photoflow setup installs them, for this program
+        crate::setup::install(&config, &std::env::current_exe()?)?;
+        let luarc = std::fs::read_to_string(config.join("luarc"))?;
         std::fs::write(
             config.join("luarc"),
-            "require \"photoflow\"\nrequire \"photoflow_selftest\"\n",
+            format!("{luarc}require \"photoflow_selftest\"\n"),
         )?;
-        let style = work.join(format!("{STYLE_NAME}.dtstyle"));
-        std::fs::write(&style, STYLE_FILE)?;
 
         let p = reference_set::load()?
             .into_iter()
@@ -184,16 +193,15 @@ impl App {
             config_file: String::new(),
         };
         app.wait_ready()?;
-        app.call(&["import_style", &style.to_string_lossy()])?;
         // photoflow's script runs this photoflow with this configuration; it processes imported
         // photos only in the scenarios about that
-        let exe = std::env::current_exe()?;
         let cfg_file = cfg
             .source
             .as_deref()
             .map(Path::to_string_lossy)
             .unwrap_or_default();
-        app.call(&["set_pref", "binary", "string", &exe.to_string_lossy()])?;
+        // the program setup recorded in the script: this one
+        app.call(&["set_pref", "binary", "string", ""])?;
         app.call(&["set_pref", "config", "string", &cfg_file])?;
         app.config_file = cfg_file.to_string();
         app.call(&["set_pref", "after_import", "bool", "0"])?;
@@ -584,6 +592,10 @@ impl Driver for App {
 
     fn darktable_config(&self) -> Result<PathBuf> {
         Ok(self.work.join("darktable-config"))
+    }
+
+    fn installed(&mut self, what: &str) -> Result<String> {
+        self.call(&["installed", what])
     }
 
     fn todo(&mut self, action: &str, arg: &str) -> Result<String> {

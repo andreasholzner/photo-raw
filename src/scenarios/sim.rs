@@ -489,6 +489,10 @@ impl Driver for Sim {
         anyhow::bail!("darktable's library isn't simulated")
     }
 
+    fn installed(&mut self, what: &str) -> Result<String> {
+        anyhow::bail!("not simulated: darktable's {what}")
+    }
+
     fn todo(&mut self, action: &str, _: &str) -> Result<String> {
         anyhow::bail!("not simulated: the to-do panel's {action}")
     }

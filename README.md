@@ -6,11 +6,19 @@ editing. darktable stays the editor; photoflow prepares edits and keeps track of
 Requirements, decisions and background: [docs/](docs/) — start with
 [docs/requirements.md](docs/requirements.md).
 
-## Build
+## Install and update
 
 ```sh
-cargo build --release   # binary: target/release/photoflow
+cargo build --release
+cp target/release/photoflow ~/.local/bin/   # or anywhere else in $PATH
+photoflow setup
 ```
+
+`photoflow setup` installs the darktable script (`~/.config/darktable/lua/photoflow.lua`, loaded
+from `luarc`) with the path of the program it was run from, and puts photoflow's styles into
+`~/.config/darktable/photoflow-styles/`; darktable imports the ones it doesn't have yet when it
+starts. Without a configuration it writes an example one. To update, copy the new program over
+the old one and run `photoflow setup` again; then restart darktable.
 
 Needs `darktable-cli` (same version as the darktable you edit with).
 
@@ -97,7 +105,7 @@ instead), and records open steps and reports as tags
 sky colour per night (`photoflow|night colour|neutral` or `…|violet` on any photo of the night,
 `photoflow|sky colour|…` for a single photo); an undecided night gets comparison duplicates in
 the other colour, which the tool removes once the night is decided, unless they were changed.
-Installing it is US-17.
+`photoflow setup` installs it (see above).
 
 ## darktable setup
 
