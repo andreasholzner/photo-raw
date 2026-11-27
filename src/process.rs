@@ -616,11 +616,13 @@ impl<'a> RealTools<'a> {
 impl Tools for RealTools<'_> {
     fn classify(&mut self, p: &Photo) -> Result<Class> {
         let exposure = crate::exif::read(&p.raw)?;
-        if crate::scene::classify(&exposure) == crate::scene::Scene::Night {
+        let answer = classify::answer(&p.tags);
+        if answer.unwrap_or_else(|| crate::scene::classify(&exposure)) == crate::scene::Scene::Night
+        {
             self.aurora_check()?;
         }
         let check = self.check.as_ref();
-        classify::classify(&exposure, || {
+        classify::classify(&exposure, answer, || {
             check
                 .context("no aurora check")
                 .and_then(|c| c.render(&p.raw))

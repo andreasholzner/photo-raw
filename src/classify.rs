@@ -31,13 +31,29 @@ pub enum Class {
     Ask(Question),
 }
 
-/// Classifies a photo by its exposure; night photos are checked for aurora on a check render,
-/// which is only made for them.
+/// The owner's answer to "day or night?" (US-14): a tag on the photo, which always wins over the
+/// exposure. Both answers at once answer nothing.
+pub const ANSWER_TAG: &str = "photoflow|day or night|";
+
+/// The scene the owner's tags give, if they give one.
+pub fn answer(tags: &[String]) -> Option<Scene> {
+    let day = tags.iter().any(|t| *t == format!("{ANSWER_TAG}day"));
+    let night = tags.iter().any(|t| *t == format!("{ANSWER_TAG}night"));
+    match (day, night) {
+        (true, false) => Some(Scene::Day),
+        (false, true) => Some(Scene::Night),
+        _ => None,
+    }
+}
+
+/// Classifies a photo by its exposure, or by the owner's answer; night photos are checked for
+/// aurora on a check render, which is only made for them.
 pub fn classify(
     exposure: &Exposure,
+    answer: Option<Scene>,
     check_render: impl FnOnce() -> Result<Image>,
 ) -> Result<Class> {
-    Ok(match scene::classify(exposure) {
+    Ok(match answer.unwrap_or_else(|| scene::classify(exposure)) {
         Scene::Day => Class::Day,
         Scene::Unclear => Class::Ask(Question::DayOrNight),
         Scene::Night if aurora::has_aurora(&check_render()?) => Class::Aurora,
@@ -96,11 +112,31 @@ mod tests {
     #[test]
     fn only_night_photos_are_rendered() {
         let never = || -> Result<Image> { panic!("rendered a photo that isn't night") };
-        assert_eq!(classify(&exp(14.0), never).unwrap(), Class::Day);
+        assert_eq!(classify(&exp(14.0), None, never).unwrap(), Class::Day);
         assert_eq!(
-            classify(&exp(5.0), never).unwrap(),
+            classify(&exp(5.0), None, never).unwrap(),
             Class::Ask(Question::DayOrNight)
         );
-        assert_eq!(classify(&exp(-2.0), flat).unwrap(), Class::Night);
+        assert_eq!(classify(&exp(-2.0), None, flat).unwrap(), Class::Night);
+    }
+
+    #[test]
+    fn the_owners_answer_wins() {
+        let never = || -> Result<Image> { panic!("rendered a day photo") };
+        assert_eq!(
+            classify(&exp(5.0), Some(Scene::Day), never).unwrap(),
+            Class::Day
+        );
+        assert_eq!(
+            classify(&exp(5.0), Some(Scene::Night), flat).unwrap(),
+            Class::Night
+        );
+        let t = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            answer(&t(&["photoflow|day or night|night"])),
+            Some(Scene::Night)
+        );
+        let both = t(&["photoflow|day or night|night", "photoflow|day or night|day"]);
+        assert_eq!(answer(&both), None);
     }
 }

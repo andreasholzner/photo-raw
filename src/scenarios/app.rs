@@ -537,6 +537,24 @@ impl Driver for App {
             .collect())
     }
 
+    fn tag_photo(&mut self, photo: &Path, tag: &str) -> Result<()> {
+        self.call(&["tag_photo", &photo.to_string_lossy(), tag])?;
+        Ok(())
+    }
+
+    fn todo(&mut self, action: &str, arg: &str) -> Result<String> {
+        self.lighttable()?;
+        if action != "press" {
+            return self.call(&["todo", action, arg]);
+        }
+        let before = self.call(&["photoflow_runs"])?;
+        let started = self.call(&["todo", action, arg])?;
+        if started == "true" {
+            self.wait_photoflow(&before)?;
+        }
+        Ok(started)
+    }
+
     fn pano(&mut self, action: &str) -> Result<()> {
         self.lighttable()?;
         self.call(&["pano", action])?;

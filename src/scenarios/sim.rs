@@ -465,6 +465,22 @@ impl Driver for Sim {
         Ok(self.selected.clone())
     }
 
+    fn tag_photo(&mut self, photo: &std::path::Path, tag: &str) -> Result<()> {
+        self.library
+            .iter_mut()
+            .find(|(r, _)| r == photo)
+            .context("no such photo")?
+            .1
+            .library
+            .tags
+            .push(tag.to_string());
+        Ok(())
+    }
+
+    fn todo(&mut self, action: &str, _: &str) -> Result<String> {
+        anyhow::bail!("not simulated: the to-do panel's {action}")
+    }
+
     /// Marking a set, as photoflow's script does; the other actions only against darktable.
     fn pano(&mut self, action: &str) -> Result<()> {
         anyhow::ensure!(action == "mark", "not simulated: {action}");

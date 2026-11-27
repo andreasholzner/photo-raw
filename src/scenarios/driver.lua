@@ -148,6 +148,37 @@ function commands.pano(action)
   return ""
 end
 
+-- US-14: the to-do panel. "show <photo>" shows the photo's folder and returns the panel's summary
+-- ("done", or "<step>\t<count>" lines); "choose <step>", "press <button>" (returns whether the
+-- tool was started), "summary", "started" (the sidecars of the last hand-over).
+function commands.todo(action, arg)
+  if action == "show" then
+    local img = image(arg)
+    photoflow.folder = img.film; photoflow.chosen = nil
+    photoflow.show_folder(); dt.control.sleep(500)
+    return photoflow.summary()
+  elseif action == "choose" then
+    photoflow.choose_step(arg); dt.control.sleep(500); return ""
+  elseif action == "press" then
+    local runs, before = photoflow.runs, photoflow.last_started
+    photoflow.press(arg); dt.control.sleep(500)
+    return tostring(photoflow.busy or photoflow.runs > runs or photoflow.last_started ~= before)
+  elseif action == "summary" then
+    return photoflow.summary()
+  elseif action == "select" then
+    dt.gui.selection({ image(arg) }); dt.control.sleep(500); return ""
+  elseif action == "collection" then
+    local out = {}
+    for _, img in ipairs(dt.collection) do out[#out + 1] = img.path .. "/" .. img.filename end
+    return table.concat(out, "\31")
+  elseif action == "started" then
+    return table.concat(photoflow.last_started or {}, "\31")
+  end
+  error("unknown to-do action " .. tostring(action))
+end
+
+function commands.tag_photo(path, name) image(path):attach_tag(dt.tags.create(name)); return "" end
+
 -- US-10: darktable's duplicates of a photo
 function commands.versions(path)
   local out = {}

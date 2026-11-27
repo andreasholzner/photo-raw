@@ -68,7 +68,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-11](#us-11--gradient-filter-proposal)                       | 🚧     | Gradient filter proposal                       | [Automatic editing](#automatic-editing)         |
 | [US-12](#us-12--panorama-sets)                                  | ✅     | Panorama sets                                  | [Panoramas](#panoramas)                         |
 | [US-13](#us-13--stitch-panoramas)                               | 📋     | Stitch panoramas                               | [Panoramas](#panoramas)                         |
-| [US-14](#us-14--to-do-panel-in-darktable)                       | 📋     | To-do panel in darktable                       | [darktable integration](#darktable-integration) |
+| [US-14](#us-14--to-do-panel-in-darktable)                       | 🚧     | To-do panel in darktable                       | [darktable integration](#darktable-integration) |
 | [US-15](#us-15--status-across-the-collection)                   | 📋     | Status across the collection                   | [darktable integration](#darktable-integration) |
 | [US-16](#us-16--optional-export-step)                           | 📋     | Optional export step                           | [darktable integration](#darktable-integration) |
 | [US-17](#us-17--installation-on-the-owners-machine)             | 📋     | Installation on the owner's machine            | [darktable integration](#darktable-integration) |
@@ -356,15 +356,16 @@ open step for the owner.
 
 ### US-14 — To-do panel in darktable
 
-**Planned 📋** — As the owner, I see in darktable what is still open for the current folder and
+**In progress 🚧** — As the owner, I see in darktable what is still open for the current folder and
 act on it there.
 
-**Acceptance criteria:** A side panel lists the open steps (day/night unclear, sky colour,
-panorama sets, gradient proposals, culling, deletions, export). Clicking a step shows the
-affected photos; actions are buttons. For the selected photos, buttons switch the day look (AgX /
-sigmoid) and dehaze (on / off) and start the tool on them again — the same tags the owner can
-also set by hand (US-9). A folder without open steps shows as done. Processing starts
-automatically after an import (can be switched off).
+**Acceptance criteria:** [us-14-to-do-panel-in-darktable.feature](../features/us-14-to-do-panel-in-darktable.feature).
+Not executable: the panel's look and its buttons used with the mouse, checked by the owner in
+darktable.
+
+**Notes:** The panel lists every open step the tool records, so the steps of later stories
+(gradient proposals US-11, deleting source raws US-13, export US-16) appear without changes to
+it. Processing after an import, and switching it off, is US-8's.
 
 **Decisions:** US-14 → ADR-0001, ADR-0002
 

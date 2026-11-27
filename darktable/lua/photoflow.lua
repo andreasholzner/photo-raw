@@ -11,6 +11,9 @@
   the plan it writes, so darktable stays the only writer of its library and of the
   sidecars (ADR-0001, ADR-0002): darktable applies the tool's edits (`apply_sidecar`) and attaches its
   tags. File formats: see the photoflow source, src/process.rs.
+
+  The to-do panel (US-14) in the lighttable lists the open steps of the folder on screen and
+  carries the buttons that answer or finish them.
 ]]
 
 local dt = require "darktable"
@@ -150,6 +153,9 @@ local queue = {}
 --- Hands `images` over to photoflow in the background; runs one after another.
 function M.process(images)
   if #images == 0 then return end
+  local started = {}
+  for _, img in ipairs(images) do started[#started + 1] = img.sidecar end
+  M.last_started = started
   queue[#queue + 1] = images
   if M.busy then return end
   M.busy = true
@@ -164,6 +170,7 @@ function M.process(images)
       M.runs = M.runs + 1
     end
     M.busy = false
+    if M.refresh then M.refresh() end
   end)
 end
 
@@ -290,6 +297,232 @@ dt.register_event(MODULE .. "_pano_confirm", "shortcut", function() M.confirm_se
   "photoflow: confirm panorama set")
 dt.register_event(MODULE .. "_pano_reject", "shortcut", function() M.reject_set(selected()) end,
   "photoflow: not a panorama")
+
+
+-- The to-do panel (US-14). The folder is the film roll of the photos on screen; while a step is
+-- chosen the collection shows only that step's photos, so the panel remembers the folder.
+local OPEN = "photoflow|open|"
+local ANSWER = "photoflow|day or night|"
+local NIGHT_COLOUR = "photoflow|night colour|"
+local MAX_STEPS = 12
+M.folder = nil  -- the film roll the panel shows
+M.chosen = nil  -- the open step chosen in the panel
+
+local function current_folder()
+  local c = dt.collection
+  if #c > 0 then return c[1].film end
+  return M.folder
+end
+
+local function film_images(film)
+  local out = {}
+  if film then for i = 1, #film do out[#out + 1] = film[i] end end
+  return out
+end
+
+local function has_tag(img, name)
+  for _, t in ipairs(img:get_tags()) do if t.name == name then return true end end
+  return false
+end
+
+--- The folder's open steps, sorted by name: { { name =, images = }, … }.
+function M.open_steps()
+  local by, names = {}, {}
+  for _, img in ipairs(film_images(M.folder)) do
+    for _, t in ipairs(img:get_tags()) do
+      if has_prefix(t.name, OPEN) then
+        local n = t.name:sub(#OPEN + 1)
+        if not by[n] then by[n] = {}; names[#names + 1] = n end
+        table.insert(by[n], img)
+      end
+    end
+  end
+  table.sort(names)
+  local out = {}
+  for _, n in ipairs(names) do out[#out + 1] = { name = n, images = by[n] } end
+  return out
+end
+
+local function filter(rules_tag)
+  local rule = dt.gui.libs.collect.new_rule()
+  rule.mode = "DT_LIB_COLLECT_MODE_AND"; rule.item = "DT_COLLECTION_PROP_FILMROLL"
+  rule.data = M.folder.path
+  local rules = { rule }
+  if rules_tag then
+    local t = dt.gui.libs.collect.new_rule()
+    t.mode = "DT_LIB_COLLECT_MODE_AND"; t.item = "DT_COLLECTION_PROP_TAG"; t.data = rules_tag
+    rules[2] = t
+  end
+  dt.gui.libs.collect.filter(rules)
+end
+
+--- Shows only the photos of the open step `name` and selects them; returns them.
+function M.choose_step(name)
+  M.folder = M.folder or current_folder()
+  local images = {}
+  for _, s in ipairs(M.open_steps()) do if s.name == name then images = s.images end end
+  M.chosen = name
+  filter(OPEN .. name)
+  dt.control.sleep(500)
+  dt.gui.selection(images)
+  if M.refresh then M.refresh() end
+  return images
+end
+
+--- Shows the whole folder again.
+function M.show_folder()
+  M.chosen = nil
+  if M.folder then filter(nil) end
+  if M.refresh then M.refresh() end
+end
+
+local function retag(images, prefix, name)
+  for _, img in ipairs(images) do
+    detach_prefix(img, prefix)
+    img:attach_tag(dt.tags.create(prefix .. name))
+  end
+end
+
+local function done(images, step)
+  for _, img in ipairs(images) do detach_prefix(img, OPEN .. step) end
+end
+
+-- the folder's aurora photos, comparison duplicates included (US-10)
+local function aurora_photos()
+  local out = {}
+  for _, img in ipairs(film_images(M.folder)) do
+    for _, t in ipairs(img:get_tags()) do
+      if t.name == "photoflow|class|aurora" or has_prefix(t.name, "photoflow|comparison|")
+        or t.name == OPEN .. "sky colour: neutral or violet?" then
+        out[#out + 1] = img; break
+      end
+    end
+  end
+  return out
+end
+
+--- The panel's buttons, by label: each acts on the selected photos.
+M.buttons = {
+  ["done"] = function(images) if M.chosen then done(images, M.chosen) end end,
+  ["day"] = function(images) retag(images, ANSWER, "day"); M.process(images) end,
+  ["night"] = function(images) retag(images, ANSWER, "night"); M.process(images) end,
+  ["neutral"] = function(images) retag(images, NIGHT_COLOUR, "neutral"); M.process(aurora_photos()) end,
+  ["violet"] = function(images) retag(images, NIGHT_COLOUR, "violet"); M.process(aurora_photos()) end,
+  ["next set"] = function() M.select_next_proposal() end,
+  ["confirm set"] = function(images) M.confirm_set(images) end,
+  ["not a panorama"] = function(images) M.reject_set(images) end,
+  ["mark as panorama set"] = function(images) M.mark_set(images) end,
+  ["AgX"] = function(images) retag(images, "photoflow|look|", "agx"); M.process(images) end,
+  ["sigmoid"] = function(images) retag(images, "photoflow|look|", "sigmoid"); M.process(images) end,
+  ["dehaze on"] = function(images) retag(images, "photoflow|dehaze|", "on"); M.process(images) end,
+  ["dehaze off"] = function(images) retag(images, "photoflow|dehaze|", "off"); M.process(images) end,
+  ["process again"] = function(images) M.process(images) end,
+}
+
+-- which button groups a step shows besides the ones for any selection
+local STEP_GROUPS = {
+  ["day or night?"] = "answer",
+  ["sky colour: neutral or violet?"] = "colour",
+  ["panorama sets to confirm"] = "panorama",
+}
+
+local function selected_images()
+  local out = {}
+  for _, img in ipairs(dt.gui.selection()) do out[#out + 1] = img end
+  return out
+end
+
+--- Presses the button `label` for the selected photos.
+function M.press(label)
+  local f = M.buttons[label]
+  if not f then error("no button " .. label) end
+  f(selected_images())
+  if M.refresh then M.refresh() end
+end
+
+--- What the panel shows: "done", or one line per step "<name>\t<count>".
+function M.summary()
+  local steps = M.open_steps()
+  if #steps == 0 then return "done" end
+  local lines = {}
+  for _, s in ipairs(steps) do lines[#lines + 1] = s.name .. "\t" .. #s.images end
+  return table.concat(lines, "\n")
+end
+
+local function install_panel()
+  local nw = dt.new_widget
+  local header = nw("label") { label = "", halign = "start", ellipsize = "middle" }
+  local step_buttons = {}
+  for i = 1, MAX_STEPS do
+    step_buttons[i] = nw("button") { label = "", visible = false,
+      clicked_callback = function(self) M.choose_step(self.tooltip) end }
+  end
+  local whole = nw("button") { label = "show whole folder", clicked_callback = function() M.show_folder() end }
+  local function row(labels)
+    local box = nw("box") { orientation = "horizontal" }
+    for _, l in ipairs(labels) do
+      box[#box + 1] = nw("button") { label = l, clicked_callback = function() M.press(l) end }
+    end
+    return box
+  end
+  local groups = {
+    answer = row({ "day", "night" }),
+    colour = row({ "neutral", "violet" }),
+    panorama = row({ "next set", "confirm set", "not a panorama" }),
+    done = row({ "done" }),
+  }
+  local steps_box = nw("box") { orientation = "vertical", table.unpack(step_buttons) }
+  local panel = nw("box") {
+    orientation = "vertical",
+    header,
+    steps_box,
+    whole,
+    nw("section_label") { label = "chosen step" },
+    groups.answer, groups.colour, groups.panorama, groups.done,
+    nw("section_label") { label = "selected photos" },
+    row({ "AgX", "sigmoid" }),
+    row({ "dehaze on", "dehaze off" }),
+    row({ "mark as panorama set", "process again" }),
+  }
+
+  function M.refresh()
+    if not M.chosen then M.folder = current_folder() end
+    local steps = M.open_steps()
+    local folder = M.folder and M.folder.path:match("[^/]*$") or "no folder"
+    header.label = #steps == 0 and (folder .. ": done, nothing open") or (folder .. ": open steps")
+    for i, b in ipairs(step_buttons) do
+      local s = steps[i]
+      b.visible = s ~= nil
+      if s then
+        b.tooltip = s.name
+        b.label = (s.name == M.chosen and "▸ " or "") .. s.name .. " (" .. #s.images .. ")"
+      end
+    end
+    whole.visible = M.chosen ~= nil
+    local g = M.chosen and (STEP_GROUPS[M.chosen] or "done")
+    for name, box in pairs(groups) do box.visible = (name == g) end
+  end
+
+  dt.register_lib(MODULE .. "_todo", "photoflow: to do", true, false,
+    { [dt.gui.views.lighttable] = { "DT_UI_CONTAINER_PANEL_RIGHT_CENTER", 100 } }, panel, nil, nil)
+  M.refresh()
+end
+
+if dt.gui.current_view().id == "lighttable" then
+  install_panel()
+else
+  local installed = false
+  dt.register_event(MODULE .. "_todo", "view-changed", function(_, _, new_view)
+    if new_view.id == "lighttable" and not installed then installed = true; install_panel() end
+  end)
+end
+dt.register_event(MODULE .. "_todo_view", "view-changed", function()
+  if M.refresh then M.refresh() end
+end)
+-- the folder on screen changes without an event: check when the mouse moves over a photo
+dt.register_event(MODULE .. "_todo_hover", "mouse-over-image-changed", function(_, img)
+  if M.refresh and not M.chosen and img and (not M.folder or img.film.id ~= M.folder.id) then M.refresh() end
+end)
 
 local imported = {}
 dt.register_event(MODULE, "post-import-image", function(_, img)

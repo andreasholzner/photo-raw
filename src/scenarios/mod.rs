@@ -44,6 +44,10 @@ pub const FEATURES: &[(&str, &str)] = &[
         include_str!("../../features/us-12-panorama-sets.feature"),
     ),
     (
+        "us-14-to-do-panel-in-darktable.feature",
+        include_str!("../../features/us-14-to-do-panel-in-darktable.feature"),
+    ),
+    (
         "us-21-night-auto-edit.feature",
         include_str!("../../features/us-21-night-auto-edit.feature"),
     ),
@@ -95,6 +99,12 @@ pub trait Driver: Send {
     /// "choose:<proposal tag>".
     fn pano(&mut self, action: &str) -> Result<()>;
     fn tags_of(&mut self, photo: &Path) -> Result<Vec<String>>;
+    /// Attaches a tag to one of the scenario's photos.
+    fn tag_photo(&mut self, photo: &Path, tag: &str) -> Result<()>;
+    // US-14
+    /// A command of the to-do panel, as photoflow's script carries it out: "show <photo>",
+    /// "choose <step>", "press <button>", "summary", "started" (only against darktable).
+    fn todo(&mut self, action: &str, arg: &str) -> Result<String>;
     /// Fingerprints of the photos' edits (their sidecars, as darktable writes them) and their tags.
     fn edits(&mut self, photos: &[PathBuf]) -> Result<Vec<(String, Vec<String>)>>;
 
@@ -172,6 +182,9 @@ pub struct ScenarioWorld {
     proposal_sizes: Option<Vec<usize>>,
     /// US-8: the folder's edits (fingerprint, sorted tags) before the second run.
     edits_before: Vec<(String, Vec<String>)>,
+    /// US-14: the owner's answer tags, and what the to-do panel showed.
+    answer_tags: Vec<String>,
+    todo_summary: Option<String>,
     driver: Arc<Mutex<dyn Driver>>,
 }
 
@@ -200,6 +213,8 @@ impl ScenarioWorld {
             upgrade: (None, None),
             blocked: None,
             edits_before: Vec::new(),
+            answer_tags: Vec::new(),
+            todo_summary: None,
             shots: Vec::new(),
             proposal_sizes: None,
             skyline: None,
@@ -498,7 +513,8 @@ fn processed(w: &mut ScenarioWorld) {
     }
     let exposure = w.exposure.expect("a photo");
     let photo = w.photo.clone();
-    let class = classify::classify(&exposure, || {
+    let answer = classify::answer(&w.answer_tags);
+    let class = classify::classify(&exposure, answer, || {
         let ctx = CLI.lock().unwrap().clone();
         match (ctx, photo) {
             (Some(ctx), Some(raw)) => ctx.check.render(&raw),
@@ -1715,4 +1731,217 @@ mod tests {
         );
         assert!(count(Selection::Darktable, None) >= count(Selection::Darktable, Some("us-08")));
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// US-14 — To-do panel in darktable
+// ---------------------------------------------------------------------------------------------
+
+#[given("a folder of three photos")]
+fn folder_of_three(w: &mut ScenarioWorld) {
+    w.folder = w.with("import a folder without the tool", |d| d.old_folder(3));
+}
+
+fn open_tag(step: &str) -> String {
+    format!("{}{step}", crate::process::OPEN_TAG)
+}
+
+fn tag_photos(w: &mut ScenarioWorld, photos: &[PathBuf], tag: &str) {
+    for p in photos {
+        w.with("tag a photo", |d| d.tag_photo(p, tag));
+    }
+}
+
+#[given(expr = "the open step {string} lists two of them and {string} the third")]
+fn steps_two_and_one(w: &mut ScenarioWorld, a: String, b: String) {
+    let f = w.folder.clone();
+    tag_photos(w, &f[..2], &open_tag(&a));
+    tag_photos(w, &f[2..], &open_tag(&b));
+}
+
+#[given(expr = "the open step {string} lists all three")]
+fn step_all_three(w: &mut ScenarioWorld, a: String) {
+    let f = w.folder.clone();
+    tag_photos(w, &f, &open_tag(&a));
+}
+
+#[given(expr = "the first photo carries the tag {string}")]
+fn first_carries(w: &mut ScenarioWorld, tag: String) {
+    let f = w.folder.clone();
+    tag_photos(w, &f[..1], &tag);
+}
+
+fn show_folder(w: &mut ScenarioWorld) -> String {
+    let first = w.folder[0].to_string_lossy().to_string();
+    w.with("show the folder in the to-do panel", |d| {
+        d.todo("show", &first)
+    })
+}
+
+#[when("I look at the to-do panel")]
+fn look_at_panel(w: &mut ScenarioWorld) {
+    w.todo_summary = Some(show_folder(w));
+}
+
+fn summary_lines(s: &str) -> Vec<(String, usize)> {
+    s.lines()
+        .filter(|l| *l != "done")
+        .map(|l| {
+            let (n, c) = l.rsplit_once('\t').expect("<step>\t<count>");
+            (n.to_string(), c.parse().expect("a count"))
+        })
+        .collect()
+}
+
+#[then(expr = "it lists {string} with {int} photos and {string} with {int} photo")]
+fn panel_lists(w: &mut ScenarioWorld, a: String, na: usize, b: String, nb: usize) {
+    let got = summary_lines(w.todo_summary.as_deref().expect("the panel"));
+    let mut want = vec![(a, na), (b, nb)];
+    want.sort();
+    assert_eq!(got, want);
+}
+
+#[then("it shows the folder as done")]
+fn panel_done(w: &mut ScenarioWorld) {
+    assert_eq!(w.todo_summary.as_deref(), Some("done"));
+}
+
+fn choose_step(w: &mut ScenarioWorld, step: &str) {
+    show_folder(w);
+    w.with("choose a step", |d| d.todo("choose", step));
+}
+
+#[when(expr = "I choose {string} in the to-do panel")]
+fn choose_in_panel(w: &mut ScenarioWorld, name: String) {
+    choose_step(w, &name);
+}
+
+#[then("darktable shows only those two photos of the folder, selected")]
+fn shows_two(w: &mut ScenarioWorld) {
+    let mut want = w.folder[..2].to_vec();
+    want.sort();
+    let mut shown: Vec<PathBuf> = w
+        .with("read the collection", |d| d.todo("collection", ""))
+        .split('\u{1f}')
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    shown.sort();
+    assert_eq!(shown, want, "shown");
+    let mut sel = w.with("read the selection", |d| d.selection());
+    sel.sort();
+    assert_eq!(sel, want, "selected");
+}
+
+#[then("the to-do panel still lists both steps")]
+fn still_both(w: &mut ScenarioWorld) {
+    let s = w.with("read the panel", |d| d.todo("summary", ""));
+    assert_eq!(summary_lines(&s).len(), 2, "{s:?}");
+}
+
+fn press(w: &mut ScenarioWorld, button: &str) {
+    w.with("press a button", |d| d.todo("press", button));
+}
+
+#[when(expr = "I choose {string}, keep one of its photos selected and press {string}")]
+fn choose_keep_press(w: &mut ScenarioWorld, name: String, button: String) {
+    choose_step(w, &name);
+    let first = w.folder[..1].to_vec();
+    w.with("select", |d| d.todo("select", &first[0].to_string_lossy()));
+    press(w, &button);
+}
+
+#[when(expr = "I choose {string} and press {string}")]
+fn choose_press(w: &mut ScenarioWorld, name: String, button: String) {
+    choose_step(w, &name);
+    press(w, &button);
+}
+
+#[when(expr = "I select the first photo and press {string}")]
+fn select_first_press(w: &mut ScenarioWorld, button: String) {
+    show_folder(w);
+    let first = w.folder[0].to_string_lossy().to_string();
+    w.with("select", |d| d.todo("select", &first));
+    press(w, &button);
+}
+
+#[then(expr = "the open step {string} lists only the other photo")]
+fn lists_only_other(w: &mut ScenarioWorld, name: String) {
+    let f = w.folder.clone();
+    let tags = folder_tags(w, &f[..2]);
+    let tag = open_tag(&name);
+    assert!(!tags[0].contains(&tag), "still listed: {:?}", tags[0]);
+    assert!(tags[1].contains(&tag), "no longer listed: {:?}", tags[1]);
+}
+
+fn carries(w: &mut ScenarioWorld, i: usize, tag: &str) -> bool {
+    let p = w.folder[i].clone();
+    w.with("read tags", |d| d.tags_of(&p))
+        .iter()
+        .any(|t| t == tag)
+}
+
+#[then(expr = "the third photo carries the tag {string}")]
+fn third_carries(w: &mut ScenarioWorld, tag: String) {
+    assert!(carries(w, 2, &tag), "no {tag}");
+}
+
+#[then(expr = "that photo carries the tag {string}")]
+fn that_carries(w: &mut ScenarioWorld, tag: String) {
+    assert!(carries(w, 0, &tag), "no {tag}");
+}
+
+#[then(expr = "the first photo carries the tag {string} and not {string}")]
+fn first_carries_not(w: &mut ScenarioWorld, tag: String, not: String) {
+    assert!(carries(w, 0, &tag), "no {tag}");
+    assert!(!carries(w, 0, &not), "still {not}");
+}
+
+fn started_on(w: &mut ScenarioWorld, photos: &[PathBuf]) {
+    let mut got: Vec<String> = w
+        .with("read the last hand-over", |d| d.todo("started", ""))
+        .split('\u{1f}')
+        .filter(|p| !p.is_empty())
+        .map(|p| p.trim_end_matches(".xmp").to_string())
+        .collect();
+    got.sort();
+    let mut want: Vec<String> = photos.iter().map(|p| p.to_string_lossy().into()).collect();
+    want.sort();
+    assert_eq!(got, want);
+}
+
+#[then("the tool has been started on the third photo")]
+fn started_third(w: &mut ScenarioWorld) {
+    let f = w.folder[2..].to_vec();
+    started_on(w, &f);
+}
+
+#[then("the tool has been started on the first photo")]
+fn started_first(w: &mut ScenarioWorld) {
+    let f = w.folder[..1].to_vec();
+    started_on(w, &f);
+}
+
+#[then("the tool has been started on all three photos")]
+fn started_all(w: &mut ScenarioWorld) {
+    let f = w.folder.clone();
+    started_on(w, &f);
+}
+
+#[given(expr = "I answered {string}")]
+fn answered(w: &mut ScenarioWorld, answer: String) {
+    w.answer_tags = answer
+        .split('+')
+        .map(|a| format!("{}{a}", classify::ANSWER_TAG))
+        .collect();
+}
+
+#[then(expr = "it is classified as {}")]
+fn classified_as(w: &mut ScenarioWorld, what: String) {
+    let want = match what.as_str() {
+        "a day photo" => Class::Day,
+        "the question \"day or night?\"" => Class::Ask(classify::Question::DayOrNight),
+        other => panic!("unknown class {other}"),
+    };
+    assert_eq!(w.class, Some(want));
 }
