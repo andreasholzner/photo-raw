@@ -77,6 +77,34 @@ local function refresh_sidecars(images)
   return bad
 end
 
+local META = { "rating", "red", "yellow", "green", "blue", "purple",
+  "title", "description", "creator", "publisher", "rights", "notes" }
+
+local function keep_metadata(img)
+  local kept = { tags = {} }
+  for _, t in ipairs(img:get_tags()) do
+    if not has_prefix(t.name, "darktable|") then kept.tags[#kept.tags + 1] = t.name end
+  end
+  for _, k in ipairs(META) do
+    local ok, v = pcall(function() return img[k] end)
+    if ok then kept[k] = v end
+  end
+  return kept
+end
+
+local function restore_metadata(img, kept)
+  local now = {}
+  for _, t in ipairs(img:get_tags()) do now[t.name] = true end
+  for _, name in ipairs(kept.tags) do
+    if not now[name] then img:attach_tag(dt.tags.create(name)) end
+  end
+  for _, k in ipairs(META) do
+    if kept[k] ~= nil then
+      pcall(function() if img[k] ~= kept[k] then img[k] = kept[k] end end)
+    end
+  end
+end
+
 local function apply_plan(text, by_sidecar)
   for line in text:gmatch("[^\n]+") do
     local key, action, arg = line:match("^([^\t]*)\t([^\t]*)\t?(.*)$")
@@ -92,7 +120,11 @@ local function apply_plan(text, by_sidecar)
       for _, t in ipairs(img:get_tags()) do
         if has_prefix(t.name, EDIT) then img:detach_tag(t) end
       end
+      -- darktable reads the whole sidecar, not only its history: what the tool's edit doesn't
+      -- carry (tags, rating, colour labels, metadata) would be lost, so it is put back
+      local kept = keep_metadata(img)
       img:apply_sidecar(arg)
+      restore_metadata(img, kept)
     elseif img and action == "tag" then
       img:attach_tag(dt.tags.create(arg))
     elseif img and action == "untag" then

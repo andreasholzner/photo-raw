@@ -57,6 +57,16 @@ Feature: US-8 — Only touch what was handed over
       When I compress its history stack
       Then the tool may edit it
 
+  @darktable-app
+  Rule: The tool's edit keeps what I set on the photo
+    darktable reads the whole edit the tool hands over, not only its history.
+
+    Scenario: Tags, rating and colour label stay
+      Given a photo that darktable reports as unedited
+      And I gave it the tag "Reise|Lofoten", 3 stars and a red colour label
+      When the tool edits it
+      Then it still carries the tag "Reise|Lofoten", 3 stars and a red colour label
+
   @darktable
   Rule: While darktable shows the darkroom, the tool touches no photo
 

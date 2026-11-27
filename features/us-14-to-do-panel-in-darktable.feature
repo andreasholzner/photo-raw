@@ -85,7 +85,7 @@ Feature: US-14 — To-do panel in darktable
 
       Examples:
         | button     | before                  | after                   |
-        | sigmoid    | photoflow|look|agx      | photoflow|look|sigmoid  |
-        | AgX        | photoflow|look|sigmoid  | photoflow|look|agx      |
-        | dehaze on  | photoflow|dehaze|off    | photoflow|dehaze|on     |
-        | dehaze off | photoflow|dehaze|on     | photoflow|dehaze|off    |
+        | sigmoid    | photoflow\|look\|agx      | photoflow\|look\|sigmoid  |
+        | AgX        | photoflow\|look\|sigmoid  | photoflow\|look\|agx      |
+        | dehaze on  | photoflow\|dehaze\|off    | photoflow\|dehaze\|on     |
+        | dehaze off | photoflow\|dehaze\|on     | photoflow\|dehaze\|off    |

@@ -177,6 +177,13 @@ function commands.todo(action, arg)
   error("unknown to-do action " .. tostring(action))
 end
 
+-- US-8: rating and red colour label of a photo ("<rating>\t0|1")
+function commands.meta(path, rating, red)
+  local img = image(path)
+  if rating then img.rating = tonumber(rating); img.red = (red == "1") end
+  return tostring(img.rating) .. "\t" .. (img.red and "1" or "0")
+end
+
 function commands.tag_photo(path, name) image(path):attach_tag(dt.tags.create(name)); return "" end
 
 -- US-10: darktable's duplicates of a photo

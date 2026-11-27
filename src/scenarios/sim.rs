@@ -477,6 +477,10 @@ impl Driver for Sim {
         Ok(())
     }
 
+    fn meta(&mut self, _: Option<(u8, bool)>) -> Result<(u8, bool)> {
+        anyhow::bail!("ratings and colour labels aren't simulated")
+    }
+
     fn todo(&mut self, action: &str, _: &str) -> Result<String> {
         anyhow::bail!("not simulated: the to-do panel's {action}")
     }

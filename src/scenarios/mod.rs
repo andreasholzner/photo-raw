@@ -101,6 +101,8 @@ pub trait Driver: Send {
     fn tags_of(&mut self, photo: &Path) -> Result<Vec<String>>;
     /// Attaches a tag to one of the scenario's photos.
     fn tag_photo(&mut self, photo: &Path, tag: &str) -> Result<()>;
+    /// The photo under test's rating and red colour label; sets them first when given.
+    fn meta(&mut self, set: Option<(u8, bool)>) -> Result<(u8, bool)>;
     // US-14
     /// A command of the to-do panel, as photoflow's script carries it out: "show <photo>",
     /// "choose <step>", "press <button>", "summary", "started" (only against darktable).
@@ -1731,6 +1733,32 @@ mod tests {
         );
         assert!(count(Selection::Darktable, None) >= count(Selection::Darktable, Some("us-08")));
     }
+}
+
+#[given(expr = "I gave it the tag {string}, {int} stars and a red colour label")]
+fn gave_metadata(w: &mut ScenarioWorld, tag: String, stars: u8) {
+    w.with("tag the photo", |d| d.tag(&tag));
+    w.with("rate and label the photo", |d| d.meta(Some((stars, true))));
+}
+
+#[when("the tool edits it")]
+fn tool_edits_it(w: &mut ScenarioWorld) {
+    start_tool(w);
+}
+
+#[then(expr = "it still carries the tag {string}, {int} stars and a red colour label")]
+fn still_metadata(w: &mut ScenarioWorld, tag: String, stars: u8) {
+    let tags = w.with("read the tags", |d| d.tags());
+    assert!(
+        tags.iter()
+            .any(|t| t.starts_with(crate::edit_state::EDIT_TAG_PREFIX)),
+        "the tool didn't edit it: {tags:?}"
+    );
+    assert!(tags.contains(&tag), "lost {tag}: {tags:?}");
+    assert_eq!(
+        w.with("read rating and label", |d| d.meta(None)),
+        (stars, true)
+    );
 }
 
 // ---------------------------------------------------------------------------------------------

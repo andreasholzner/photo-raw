@@ -542,6 +542,18 @@ impl Driver for App {
         Ok(())
     }
 
+    fn meta(&mut self, set: Option<(u8, bool)>) -> Result<(u8, bool)> {
+        let p = self.current()?.to_string_lossy().to_string();
+        let r = match set {
+            Some((stars, red)) => {
+                self.call(&["meta", &p, &stars.to_string(), if red { "1" } else { "0" }])?
+            }
+            None => self.call(&["meta", &p])?,
+        };
+        let (stars, red) = r.split_once('\t').context("meta reply")?;
+        Ok((stars.parse()?, red == "1"))
+    }
+
     fn todo(&mut self, action: &str, arg: &str) -> Result<String> {
         self.lighttable()?;
         if action != "press" {
