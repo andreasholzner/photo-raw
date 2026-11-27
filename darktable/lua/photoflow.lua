@@ -401,6 +401,43 @@ function M.choose_step(name)
   return images
 end
 
+--- The other film rolls with open steps (US-15), oldest first:
+--- { { film =, steps = <number of open steps>, photos = <number of photos they list> }, … }.
+--- Found from the open-step tags, which know their photos: no walk through the whole library.
+function M.other_films()
+  local by = {}
+  for _, t in ipairs(dt.tags) do
+    if has_prefix(t.name, OPEN) then
+      for i = 1, #t do
+        local img = t[i]
+        local film = img.film
+        if not (M.folder and film.id == M.folder.id) then
+          local e = by[film.id]
+          if not e then e = { film = film, steps = {}, photos = {} }; by[film.id] = e end
+          e.steps[t.name] = true
+          e.photos[img.id] = true
+        end
+      end
+    end
+  end
+  local out = {}
+  for _, e in pairs(by) do
+    local ns, np = 0, 0
+    for _ in pairs(e.steps) do ns = ns + 1 end
+    for _ in pairs(e.photos) do np = np + 1 end
+    out[#out + 1] = { film = e.film, steps = ns, photos = np }
+  end
+  table.sort(out, function(a, b) return a.film.path < b.film.path end)
+  return out
+end
+
+--- Opens the film roll `film` in the lighttable (US-15).
+function M.open_film(film)
+  M.folder = film; M.chosen = nil
+  filter(nil)
+  if M.refresh then M.refresh() end
+end
+
 --- Shows the whole folder again.
 function M.show_folder()
   M.chosen = nil
@@ -526,6 +563,15 @@ local function install_panel()
     done = row({ "done" }),
   }
   local steps_box = nw("box") { orientation = "vertical", table.unpack(step_buttons) }
+  local MAX_FILMS = 15
+  local film_of = {}
+  local film_buttons = {}
+  for i = 1, MAX_FILMS do
+    film_buttons[i] = nw("button") { label = "", visible = false,
+      clicked_callback = function() if film_of[i] then M.open_film(film_of[i]) end end }
+  end
+  local more = nw("label") { label = "", halign = "start", visible = false }
+  local films_box = nw("box") { orientation = "vertical", table.unpack(film_buttons) }
   local panel = nw("box") {
     orientation = "vertical",
     header,
@@ -537,6 +583,9 @@ local function install_panel()
     row({ "AgX", "sigmoid" }),
     row({ "dehaze on", "dehaze off" }),
     row({ "mark as panorama set", "process again" }),
+    nw("section_label") { label = "other film rolls with open steps" },
+    films_box,
+    more,
   }
 
   function M.refresh()
@@ -563,6 +612,19 @@ local function install_panel()
     whole.visible = M.chosen ~= nil
     local g = M.chosen and (STEP_GROUPS[M.chosen] or "done")
     for name, box in pairs(groups) do box.visible = (name == g) end
+
+    local others = M.other_films()
+    for i, b in ipairs(film_buttons) do
+      local o = others[i]
+      film_of[i] = o and o.film
+      b.visible = o ~= nil
+      if o then
+        b.label = o.film.path:match("[^/]*$") .. " — " .. o.steps .. (o.steps == 1 and " step, " or " steps, ")
+          .. o.photos .. (o.photos == 1 and " photo" or " photos")
+      end
+    end
+    more.visible = #others > MAX_FILMS
+    more.label = #others == 0 and "" or ("… and " .. (#others - MAX_FILMS) .. " more")
   end
 
   dt.register_lib(MODULE .. "_todo", "photoflow: to do", true, false,

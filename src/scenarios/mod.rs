@@ -48,6 +48,10 @@ pub const FEATURES: &[(&str, &str)] = &[
         include_str!("../../features/us-14-to-do-panel-in-darktable.feature"),
     ),
     (
+        "us-15-status-across-the-collection.feature",
+        include_str!("../../features/us-15-status-across-the-collection.feature"),
+    ),
+    (
         "us-21-night-auto-edit.feature",
         include_str!("../../features/us-21-night-auto-edit.feature"),
     ),
@@ -187,6 +191,8 @@ pub struct ScenarioWorld {
     /// US-14: the owner's answer tags, and what the to-do panel showed.
     answer_tags: Vec<String>,
     todo_summary: Option<String>,
+    /// US-15: the scenario's film rolls (first, second, third).
+    rolls: Vec<Vec<PathBuf>>,
     driver: Arc<Mutex<dyn Driver>>,
 }
 
@@ -217,6 +223,7 @@ impl ScenarioWorld {
             edits_before: Vec::new(),
             answer_tags: Vec::new(),
             todo_summary: None,
+            rolls: Vec::new(),
             shots: Vec::new(),
             proposal_sizes: None,
             skyline: None,
@@ -2000,4 +2007,108 @@ fn classified_as(w: &mut ScenarioWorld, what: String) {
         other => panic!("unknown class {other}"),
     };
     assert_eq!(w.class, Some(want));
+}
+
+// ---------------------------------------------------------------------------------------------
+// US-15 — Status across the collection
+// ---------------------------------------------------------------------------------------------
+
+fn new_roll(w: &mut ScenarioWorld) -> Vec<PathBuf> {
+    let roll = w.with("import a folder without the tool", |d| d.old_folder(3));
+    w.rolls.push(roll.clone());
+    roll
+}
+
+#[given(expr = "a first film roll whose open step {string} lists two photos and {string} one")]
+fn first_roll(w: &mut ScenarioWorld, a: String, b: String) {
+    let r = new_roll(w);
+    tag_photos(w, &r[..2], &open_tag(&a));
+    tag_photos(w, &r[2..], &open_tag(&b));
+}
+
+#[given(expr = "a second film roll whose open step {string} lists one photo")]
+fn second_roll(w: &mut ScenarioWorld, a: String) {
+    let r = new_roll(w);
+    tag_photos(w, &r[..1], &open_tag(&a));
+}
+
+#[given("a third film roll without open steps")]
+fn third_roll(w: &mut ScenarioWorld) {
+    new_roll(w);
+}
+
+fn roll_index(which: &str) -> usize {
+    match which {
+        "first" => 0,
+        "second" => 1,
+        "third" => 2,
+        other => panic!("unknown film roll {other}"),
+    }
+}
+
+fn roll_dir(w: &ScenarioWorld, which: &str) -> String {
+    w.rolls[roll_index(which)][0]
+        .parent()
+        .unwrap()
+        .to_string_lossy()
+        .to_string()
+}
+
+#[when(expr = "I look at the to-do panel on the {word} film roll")]
+fn look_on_roll(w: &mut ScenarioWorld, which: String) {
+    w.folder = w.rolls[roll_index(&which)].clone();
+    w.todo_summary = Some(show_folder(w));
+}
+
+/// The panel's list of other film rolls: folder → (steps, photos).
+fn others(w: &mut ScenarioWorld) -> std::collections::HashMap<String, (usize, usize)> {
+    w.with("read the other film rolls", |d| d.todo("others", ""))
+        .lines()
+        .map(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            (
+                f[0].to_string(),
+                (f[1].parse().unwrap(), f[2].parse().unwrap()),
+            )
+        })
+        .collect()
+}
+
+#[then(expr = "it lists the {word} film roll with {int} step(s) and {int} photo(s)")]
+fn lists_roll(w: &mut ScenarioWorld, which: String, steps: usize, photos: usize) {
+    let dir = roll_dir(w, &which);
+    assert_eq!(others(w).get(&dir), Some(&(steps, photos)), "{dir}");
+}
+
+#[then(expr = "it doesn't list the {word} film roll")]
+fn not_lists_roll(w: &mut ScenarioWorld, which: String) {
+    let dir = roll_dir(w, &which);
+    assert!(!others(w).contains_key(&dir), "listed: {dir}");
+}
+
+#[when(expr = "I click the {word} film roll in the list")]
+fn click_roll(w: &mut ScenarioWorld, which: String) {
+    let dir = roll_dir(w, &which);
+    w.with("open the film roll", |d| d.todo("open_film", &dir));
+    w.folder = w.rolls[roll_index(&which)].clone();
+}
+
+#[then(expr = "darktable shows the {word} film roll")]
+fn shows_roll(w: &mut ScenarioWorld, which: String) {
+    let mut want = w.rolls[roll_index(&which)].clone();
+    want.sort();
+    let mut shown: Vec<PathBuf> = w
+        .with("read the collection", |d| d.todo("collection", ""))
+        .split('\u{1f}')
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    shown.sort();
+    assert_eq!(shown, want);
+}
+
+#[then(expr = "the to-do panel lists {string} with {int} photos and {string} with {int} photo")]
+fn panel_lists_now(w: &mut ScenarioWorld, a: String, na: usize, b: String, nb: usize) {
+    w.todo_summary = Some(w.with("read the panel", |d| d.todo("summary", "")));
+    panel_lists(w, a, na, b, nb);
 }

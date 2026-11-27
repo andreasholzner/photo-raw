@@ -69,7 +69,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-12](#us-12--panorama-sets)                                  | ✅     | Panorama sets                                  | [Panoramas](#panoramas)                         |
 | [US-13](#us-13--stitch-panoramas)                               | 📋     | Stitch panoramas                               | [Panoramas](#panoramas)                         |
 | [US-14](#us-14--to-do-panel-in-darktable)                       | 🚧     | To-do panel in darktable                       | [darktable integration](#darktable-integration) |
-| [US-15](#us-15--status-across-the-collection)                   | 📋     | Status across the collection                   | [darktable integration](#darktable-integration) |
+| [US-15](#us-15--status-across-the-collection)                   | 🚧     | Status across the collection                   | [darktable integration](#darktable-integration) |
 | [US-16](#us-16--optional-export-step)                           | 📋     | Optional export step                           | [darktable integration](#darktable-integration) |
 | [US-17](#us-17--installation-on-the-owners-machine)             | 📋     | Installation on the owner's machine            | [darktable integration](#darktable-integration) |
 | [US-18](#us-18--aurora-base-pipeline)                           | ✅     | Aurora base pipeline                           | [Foundation](#foundation)                       |
@@ -372,13 +372,14 @@ it. Processing after an import, and switching it off, is US-8's.
 
 ### US-15 — Status across the collection
 
-**Planned 📋** — As the owner, I see in darktable which other film rolls still have open steps,
+**In progress 🚧** — As the owner, I see in darktable which other film rolls still have open steps,
 so nothing is forgotten between editing sessions.
 
-**Notes:** The owner works on one film roll at a time; its own steps are in the to-do panel
-(US-14). A second section of the panel lists every other film roll with open steps, with the
-number of steps and photos, and opens it in the lighttable when clicked. The list is found from
-the open-step tags, not by going through the whole library. A listing in the terminal is US-25.
+**Acceptance criteria:** [us-15-status-across-the-collection.feature](../features/us-15-status-across-the-collection.feature).
+Not executable: the list's look and clicking it with the mouse, checked by the owner in darktable.
+
+**Notes:** The list is found from the open-step tags, not by going through the whole library. A
+listing in the terminal is US-25.
 
 **Decisions:** US-15 → ADR-0002
 

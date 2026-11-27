@@ -171,6 +171,17 @@ function commands.todo(action, arg)
     local out = {}
     for _, img in ipairs(dt.collection) do out[#out + 1] = img.path .. "/" .. img.filename end
     return table.concat(out, "\31")
+  elseif action == "others" then
+    local out = {}
+    for _, o in ipairs(photoflow.other_films()) do
+      out[#out + 1] = o.film.path .. "\t" .. o.steps .. "\t" .. o.photos
+    end
+    return table.concat(out, "\n")
+  elseif action == "open_film" then
+    for _, film in ipairs(dt.films) do
+      if film.path == arg then photoflow.open_film(film); dt.control.sleep(500); return "" end
+    end
+    error("no film roll " .. arg)
   elseif action == "started" then
     return table.concat(photoflow.last_started or {}, "\31")
   end
