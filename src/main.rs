@@ -64,7 +64,7 @@ enum Command {
         /// Write a preview per photo into this directory (sky tinted blue, skyline yellow)
         #[arg(long)]
         preview: Option<PathBuf>,
-        /// Also print the skyline per column (development aid, US-11)
+        /// Also print the skyline per column (development aid)
         #[arg(long, hide = true)]
         columns: bool,
         /// Raw photos

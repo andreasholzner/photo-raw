@@ -1664,3 +1664,6 @@ only within trips (does the signal pick the right photos of one trip, whatever t
 - The filters were all set in the old display-referred looks, not in the new day looks (AgX,
   sigmoid), which compress highlights themselves; whether the new looks still need the filter as
   often is open.
+
+**Outcome:** US-11 is de-scoped (owner): no proposal; a gradient is quick to add by hand, and the
+new looks compress bright skies already.

@@ -44,7 +44,7 @@ The stories of a step are worked on in parallel: those that wait for long render
 | Step | Rendering-heavy     | Code-only            | Why here                                                                    |
 |------|---------------------|----------------------|-----------------------------------------------------------------------------|
 | 5    |                     | US-14                | The panorama sets and the open steps are used through the to-do panel |
-| 6    | US-13, US-11        | US-17, US-16, US-15  | Stitching and the gradient filter (it needs the horizon line too); installation, export and the collection status make it usable day to day |
+| 6    | US-13               | US-17, US-16, US-15  | Stitching; installation, export and the collection status make it usable day to day |
 | 7    | US-19               |                      | Own edits after a darktable upgrade: needs a darktable release to test against |
 
 ## Story index
@@ -65,7 +65,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-8](#us-8--only-touch-what-was-handed-over)                  | ✅     | Only touch what was handed over                | [Automatic editing](#automatic-editing)         |
 | [US-9](#us-9--day-auto-edit)                                    | ✅     | Day auto-edit                                  | [Automatic editing](#automatic-editing)         |
 | [US-10](#us-10--aurora-auto-edit)                               | ✅     | Aurora auto-edit                               | [Automatic editing](#automatic-editing)         |
-| [US-11](#us-11--gradient-filter-proposal)                       | 🚧     | Gradient filter proposal                       | [Automatic editing](#automatic-editing)         |
+| [US-11](#us-11--gradient-filter-proposal)                       | 🚫     | Gradient filter proposal                       | [Automatic editing](#automatic-editing)         |
 | [US-12](#us-12--panorama-sets)                                  | ✅     | Panorama sets                                  | [Panoramas](#panoramas)                         |
 | [US-13](#us-13--stitch-panoramas)                               | 📋     | Stitch panoramas                               | [Panoramas](#panoramas)                         |
 | [US-14](#us-14--to-do-panel-in-darktable)                       | 🚧     | To-do panel in darktable                       | [darktable integration](#darktable-integration) |
@@ -256,13 +256,17 @@ comparison duplicates go to a few photos of an undecided night, at least 20 % of
 
 ### US-11 — Gradient filter proposal
 
-**In progress 🚧** — As the owner, I want a graduated filter proposed where the sky is much brighter
+**De-scoped 🚫** — As the owner, I want a graduated filter proposed where the sky is much brighter
 than the land.
 
 **Notes:** Applied as a separate, easily removed step and listed for confirmation. Density and
 angle from my past usage (US-6). The sky-versus-land brightness alone is a weak trigger: about
 half of such proposals would match where the owner used a filter (US-6, journal 2026-11-25); a
 better signal is still to be found. The filter's position follows the horizon.
+
+De-scoped (owner, 2026-11-27): no better trigger exists in the old edits, which are themselves
+inconsistent (journal 2026-11-27); the new day looks already compress bright skies, and a gradient
+is quick to add by hand.
 
 ### US-19 — Own edits recognised after a darktable upgrade
 
@@ -365,7 +369,7 @@ Not executable: the panel's look and its buttons used with the mouse, checked by
 darktable.
 
 **Notes:** The panel lists every open step the tool records, so the steps of later stories
-(gradient proposals US-11, deleting source raws US-13, export US-16) appear without changes to
+(deleting source raws US-13, export US-16) appear without changes to
 it. Processing after an import, and switching it off, is US-8's.
 
 **Decisions:** US-14 → ADR-0001, ADR-0002
