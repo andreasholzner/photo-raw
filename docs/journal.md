@@ -1626,3 +1626,41 @@ checks in the job's work folder.
   skyline misses; an edit that needs no manual work isn't realistic — a good starting point is
   enough. Changed once: foreground target 0.10 → 0.07, cross-fade 1.2 % → 3 % of the frame
   height. Renders `photo-edits/_us21/tool2/` (previous set in `tool/`).
+
+### 2026-11-27 — US-11: a better trigger for the gradient filter? Analysis on 706 day photos
+
+The 706 edited day photos of 2022–2025 of US-6 (213 with a graduated filter), each with its
+skyline from `photoflow horizon` (US-23) and its 768 px linear check render; local experiment
+scripts. Per photo: sky and land brightness split along the skyline (median, 10th/90th
+percentiles), the brightest 1 % against the land median, sky texture and colour, the sky's share
+of the frame and the share of the brightest 1 % that is sky, the skyline's shape (roughness, tilt,
+span). Rules were checked with each trip predicted by a model fitted on the other trips, and also
+only within trips (does the signal pick the right photos of one trip, whatever the trip's habit).
+
+| signal | AUC | within a trip |
+|---|---|---|
+| US-6: top third against the rest | 0.72 | 0.77 |
+| sky median / land median, along the skyline | 0.73 | 0.79 |
+| brightest 1 % / land median | 0.75 | 0.80 |
+| the three brightness ratios combined | 0.73 | 0.80 |
+| everything above combined | 0.73 | 0.78 |
+
+- The skyline makes the brightness signal only a little better (AUC 0.72 → 0.75); no other
+  measure adds anything (texture, colour, sky share, skyline shape: AUC 0.4–0.6).
+- As a proposal (ratios combined): on 30 % of the photos, 57 % right, catching 53 % of the
+  owner's filters; on 20 %, 60 % right, catching 37 %. The same as US-6: about half the
+  proposals would be wrong measured against the old edits.
+- **The owner's own choices are no better:** of 281 pairs of consecutive photos shot at most
+  60 s apart (mostly the same scene), 127 have a filter on at least one, but only 57 on both
+  (45 %). Use also changes a lot by trip and year (60 % of the photos in 2022, 23 % in 2023,
+  24 % in 2024, 35 % in 2025). The old edits are a noisy truth: no rule can match them much
+  better, and missing a filter there often wasn't a decision.
+- **Position** (162 filters with rotation 0): darktable's `offset` is where the filter is at half
+  strength, in % of the frame height from the top (checked by rendering; hardness 50 spreads the
+  transition over about ±20 % of the height, hardness 100 over ±3.5 %). The owner put it a median
+  4.9 % below the skyline's lowest point (9.5 % below its middle); placed that way, the median
+  miss is 4.3 % of the frame height, 80 % within 9.4 %. Hardness median 46 (35–55), density 1.0
+  on 62 %; density barely follows the brightness ratio (correlation 0.27).
+- The filters were all set in the old display-referred looks, not in the new day looks (AgX,
+  sigmoid), which compress highlights themselves; whether the new looks still need the filter as
+  often is open.
