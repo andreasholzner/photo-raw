@@ -1813,7 +1813,7 @@ fn look_at_panel(w: &mut ScenarioWorld) {
 
 fn summary_lines(s: &str) -> Vec<(String, usize)> {
     s.lines()
-        .filter(|l| *l != "done")
+        .filter(|l| *l != "done" && !l.starts_with("unprocessed\t"))
         .map(|l| {
             let (n, c) = l.rsplit_once('\t').expect("<step>\t<count>");
             (n.to_string(), c.parse().expect("a count"))
@@ -1832,6 +1832,34 @@ fn panel_lists(w: &mut ScenarioWorld, a: String, na: usize, b: String, nb: usize
 #[then("it shows the folder as done")]
 fn panel_done(w: &mut ScenarioWorld) {
     assert_eq!(w.todo_summary.as_deref(), Some("done"));
+}
+
+#[then("it shows the folder as not processed yet")]
+fn panel_not_processed(w: &mut ScenarioWorld) {
+    assert_eq!(w.todo_summary.as_deref(), Some("not processed"));
+}
+
+#[then(expr = "it shows the folder as done, with {int} photo not processed")]
+fn panel_done_partly(w: &mut ScenarioWorld, n: usize) {
+    assert_eq!(
+        w.todo_summary.as_deref(),
+        Some(format!("done\nunprocessed\t{n}").as_str())
+    );
+}
+
+fn classified_day(w: &mut ScenarioWorld, n: usize) {
+    let f = w.folder[..n].to_vec();
+    tag_photos(w, &f, &format!("{}day", crate::process::CLASS_TAG));
+}
+
+#[given("the tool has processed all three")]
+fn processed_all(w: &mut ScenarioWorld) {
+    classified_day(w, 3);
+}
+
+#[given("the tool has processed two of them")]
+fn processed_two(w: &mut ScenarioWorld) {
+    classified_day(w, 2);
 }
 
 fn choose_step(w: &mut ScenarioWorld, step: &str) {

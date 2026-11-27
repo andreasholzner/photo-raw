@@ -472,12 +472,34 @@ function M.press(label)
   if M.refresh then M.refresh() end
 end
 
---- What the panel shows: "done", or one line per step "<name>\t<count>".
+-- tags the tool gives every photo it processed: a class, an open step or a report
+local PROCESSED = { "photoflow|class|", OPEN, "photoflow|left alone|" }
+
+local function processed(img)
+  for _, t in ipairs(img:get_tags()) do
+    for _, p in ipairs(PROCESSED) do if has_prefix(t.name, p) then return true end end
+  end
+  return false
+end
+
+--- How many of the folder's photos the tool hasn't processed, and how many there are.
+function M.unprocessed()
+  local images = film_images(M.folder)
+  local n = 0
+  for _, img in ipairs(images) do if not processed(img) then n = n + 1 end end
+  return n, #images
+end
+
+--- What the panel shows: "not processed", or "done" or one line per step "<name>\t<count>",
+--- followed by "unprocessed\t<count>" when some photos aren't processed.
 function M.summary()
+  local n, all = M.unprocessed()
+  if all > 0 and n == all then return "not processed" end
   local steps = M.open_steps()
-  if #steps == 0 then return "done" end
   local lines = {}
+  if #steps == 0 then lines[1] = "done" end
   for _, s in ipairs(steps) do lines[#lines + 1] = s.name .. "\t" .. #s.images end
+  if n > 0 then lines[#lines + 1] = "unprocessed\t" .. n end
   return table.concat(lines, "\n")
 end
 
@@ -521,7 +543,15 @@ local function install_panel()
     if not M.chosen then M.folder = current_folder() end
     local steps = M.open_steps()
     local folder = M.folder and M.folder.path:match("[^/]*$") or "no folder"
-    header.label = #steps == 0 and (folder .. ": done, nothing open") or (folder .. ": open steps")
+    local n, all = M.unprocessed()
+    local state
+    if all > 0 and n == all then state = "not processed yet"
+    elseif #steps == 0 then state = "done, nothing open"
+    else state = "open steps" end
+    if n > 0 and n < all then
+      state = state .. " (" .. n .. (n == 1 and " photo" or " photos") .. " not processed)"
+    end
+    header.label = folder .. ": " .. state
     for i, b in ipairs(step_buttons) do
       local s = steps[i]
       b.visible = s ~= nil

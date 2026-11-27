@@ -4,7 +4,8 @@ Feature: US-14 — To-do panel in darktable
   The panel "photoflow" sits in the lighttable. It lists the open steps of the folder I'm looking
   at — the folder of the photos in the current collection — each with the number of its photos.
   An open step is a tag "photoflow|open|<step>" on the photos (ADR-0002), so the panel lists every
-  step the tool records, also the steps of later stories. Its actions are buttons; they act on the
+  step the tool records, also the steps of later stories. A photo counts as processed once the
+  tool has given it a class, an open step or a report. Its actions are buttons; they act on the
   selected photos and do what I could also do by hand with tags.
 
   @darktable-app
@@ -18,8 +19,20 @@ Feature: US-14 — To-do panel in darktable
 
     Scenario: A folder without open steps shows as done
       Given a folder of three photos
+      And the tool has processed all three
       When I look at the to-do panel
       Then it shows the folder as done
+
+    Scenario: A folder the tool has never processed shows as not processed
+      Given a folder of three photos
+      When I look at the to-do panel
+      Then it shows the folder as not processed yet
+
+    Scenario: Photos the tool hasn't processed are counted
+      Given a folder of three photos
+      And the tool has processed two of them
+      When I look at the to-do panel
+      Then it shows the folder as done, with 1 photo not processed
 
     Scenario: Choosing a step shows its photos
       Given a folder of three photos
