@@ -45,7 +45,6 @@ The stories of a step are worked on in parallel: those that wait for long render
 |------|---------------------|----------------------|-----------------------------------------------------------------------------|
 | 5    |                     | US-14                | The panorama sets and the open steps are used through the to-do panel |
 | 6    | US-13               | US-17, US-16, US-15  | Stitching; installation, export and the collection status make it usable day to day |
-| 7    | US-19               |                      | Own edits after a darktable upgrade: needs a darktable release to test against |
 
 ## Story index
 
@@ -73,7 +72,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-16](#us-16--optional-export-step)                           | 📋     | Optional export step                           | [darktable integration](#darktable-integration) |
 | [US-17](#us-17--installation-on-the-owners-machine)             | 🚧     | Installation on the owner's machine            | [darktable integration](#darktable-integration) |
 | [US-18](#us-18--aurora-base-pipeline)                           | ✅     | Aurora base pipeline                           | [Foundation](#foundation)                       |
-| [US-19](#us-19--own-edits-recognised-after-a-darktable-upgrade) | 📋     | Own edits recognised after a darktable upgrade | [Automatic editing](#automatic-editing)         |
+| [US-19](#us-19--own-edits-recognised-after-a-darktable-upgrade) | 🚫     | Own edits recognised after a darktable upgrade | [Automatic editing](#automatic-editing)         |
 | [US-20](#us-20--self-test-checks-darktable-behaviour)           | ✅     | Self-test checks darktable behaviour           | [Foundation](#foundation)                       |
 | [US-21](#us-21--night-auto-edit)                                | ✅     | Night auto-edit                                | [Automatic editing](#automatic-editing)         |
 | [US-22](#us-22--dehaze-proposal-for-long-range-views)           | ⏳     | Dehaze proposal for long-range views           | [Automatic editing](#automatic-editing)         |
@@ -274,13 +273,19 @@ is quick to add by hand.
 
 ### US-19 — Own edits recognised after a darktable upgrade
 
-**Planned 📋** — As the owner, I want the tool to recognise its own edits also after a darktable
+**De-scoped 🚫** — As the owner, I want the tool to recognise its own edits also after a darktable
 upgrade, so that only photos I really edited by hand are protected.
 
 **Notes:** darktable converts modules to their current version when it loads an edit made with an
 older version, and writes the converted settings back; the edit then no longer matches the
 fingerprint the tool tagged it with (US-8, journal 2026-11-24). A photo whose state can't be told
 for sure still counts as edited by hand (ADR-0003).
+
+De-scoped (owner, 2026-11-28): a folder is edited within a few days, on one darktable version, and
+afterwards only exported again; an edit darktable converted counts as edited by hand, which is
+safe, and discarding its history and processing it again covers the rare case. Recognising
+converted edits would need the tool's edits kept and rendered for comparison, a darktable other
+than 5.6.1 to test against, and assumptions about future conversions that can't be checked yet.
 
 ### US-21 — Night auto-edit
 
