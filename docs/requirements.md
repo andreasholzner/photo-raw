@@ -44,7 +44,7 @@ The stories of a step are worked on in parallel: those that wait for long render
 | Step | Rendering-heavy     | Code-only            | Why here                                                                    |
 |------|---------------------|----------------------|-----------------------------------------------------------------------------|
 | 5    |                     | US-14                | The panorama sets and the open steps are used through the to-do panel |
-| 6    | US-13               | US-17, US-16, US-15  | Stitching; installation, export and the collection status make it usable day to day |
+| 6    |                     | US-16, US-15         | Export and the collection status make it usable day to day |
 
 ## Story index
 
@@ -66,11 +66,11 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-10](#us-10--aurora-auto-edit)                               | ✅     | Aurora auto-edit                               | [Automatic editing](#automatic-editing)         |
 | [US-11](#us-11--gradient-filter-proposal)                       | 🚫     | Gradient filter proposal                       | [Automatic editing](#automatic-editing)         |
 | [US-12](#us-12--panorama-sets)                                  | ✅     | Panorama sets                                  | [Panoramas](#panoramas)                         |
-| [US-13](#us-13--stitch-panoramas)                               | 🚧     | Stitch panoramas                               | [Panoramas](#panoramas)                         |
+| [US-13](#us-13--stitch-panoramas)                               | ✅     | Stitch panoramas                               | [Panoramas](#panoramas)                         |
 | [US-14](#us-14--to-do-panel-in-darktable)                       | 🚧     | To-do panel in darktable                       | [darktable integration](#darktable-integration) |
 | [US-15](#us-15--status-across-the-collection)                   | 🚧     | Status across the collection                   | [darktable integration](#darktable-integration) |
 | [US-16](#us-16--optional-export-step)                           | 📋     | Optional export step                           | [darktable integration](#darktable-integration) |
-| [US-17](#us-17--installation-on-the-owners-machine)             | 🚧     | Installation on the owner's machine            | [darktable integration](#darktable-integration) |
+| [US-17](#us-17--installation-on-the-owners-machine)             | ✅     | Installation on the owner's machine            | [darktable integration](#darktable-integration) |
 | [US-18](#us-18--aurora-base-pipeline)                           | ✅     | Aurora base pipeline                           | [Foundation](#foundation)                       |
 | [US-19](#us-19--own-edits-recognised-after-a-darktable-upgrade) | 🚫     | Own edits recognised after a darktable upgrade | [Automatic editing](#automatic-editing)         |
 | [US-20](#us-20--self-test-checks-darktable-behaviour)           | ✅     | Self-test checks darktable behaviour           | [Foundation](#foundation)                       |
@@ -78,7 +78,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-22](#us-22--dehaze-proposal-for-long-range-views)           | ⏳     | Dehaze proposal for long-range views           | [Automatic editing](#automatic-editing)         |
 | [US-23](#us-23--horizon-line-per-photo)                         | ✅     | Horizon line per photo                         | [Automatic editing](#automatic-editing)         |
 | [US-24](#us-24--noise-aware-aurora-brightness)                  | ⏳     | Noise-aware aurora brightness                  | [Automatic editing](#automatic-editing)         |
-| [US-25](#us-25--status-in-the-terminal)                         | 🚧     | Status in the terminal                         | [darktable integration](#darktable-integration) |
+| [US-25](#us-25--status-in-the-terminal)                         | ✅     | Status in the terminal                         | [darktable integration](#darktable-integration) |
 
 ### Maintaining this file
 
@@ -355,7 +355,7 @@ through the to-do panel (US-14).
 
 ### US-13 — Stitch panoramas
 
-**In progress 🚧** — As the owner, I want confirmed sets stitched and back in my folder without
+**Done ✅** — As the owner, I want confirmed sets stitched and back in my folder without
 manual steps.
 
 **Acceptance criteria:** [us-13-stitch-panoramas.feature](../features/us-13-stitch-panoramas.feature).
@@ -420,7 +420,7 @@ still to be checked.
 
 ### US-17 — Installation on the owner's machine
 
-**In progress 🚧** — As the owner, I install and update the tool, its darktable script and its
+**Done ✅** — As the owner, I install and update the tool, its darktable script and its
 darktable styles simply on Manjaro.
 
 **Acceptance criteria:** The program is one binary that I copy into my `$PATH`; no package.
@@ -439,7 +439,7 @@ writes darktable's databases from outside.
 
 ### US-25 — Status in the terminal
 
-**In progress 🚧** — As the owner, I get a list of all folders with open steps in the terminal,
+**Done ✅** — As the owner, I get a list of all folders with open steps in the terminal,
 also without darktable running.
 
 **Acceptance criteria:** [us-25-status-in-the-terminal.feature](../features/us-25-status-in-the-terminal.feature)
