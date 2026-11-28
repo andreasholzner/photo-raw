@@ -27,3 +27,4 @@ pub mod selftest;
 pub mod setup;
 pub mod sidecar;
 pub mod status;
+pub mod stitch;

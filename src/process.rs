@@ -69,8 +69,18 @@ pub enum Step {
     Apply(PathBuf),
     Tag(String),
     Untag(String),
-    Duplicate { xmp: PathBuf, tags: Vec<String> },
+    Duplicate {
+        xmp: PathBuf,
+        tags: Vec<String>,
+    },
     Remove,
+    /// A new file for darktable to import into the photo's film roll, with tags (US-13).
+    Import {
+        file: PathBuf,
+        tags: Vec<String>,
+    },
+    /// A work folder of the tool's to delete once darktable has carried out the plan (US-13).
+    Cleanup(PathBuf),
 }
 
 /// What a processing run needs besides the hand-over: darktable-cli, the photos' files.
@@ -370,6 +380,10 @@ fn decide(
     aurora_original: &mut bool,
     edit: &mut Option<&'static str>,
 ) -> Result<Option<Vec<Step>>> {
+    // a stitched panorama (US-13) is the stitching's, not an edit of the tool's
+    if p.tags.iter().any(|t| *t == format!("{CLASS_TAG}panorama")) {
+        return Ok(None);
+    }
     let library = LibraryState {
         is_altered: p.altered,
         tags: p.tags.clone(),
@@ -568,6 +582,12 @@ pub fn format_plan(plan: &[(PathBuf, Vec<Step>)]) -> String {
                     tags.join("\u{1f}")
                 )),
                 Step::Remove => out.push_str(&format!("{raw}\tremove\n")),
+                Step::Import { file, tags } => out.push_str(&format!(
+                    "{raw}\timport\t{}\t{}\n",
+                    file.display(),
+                    tags.join("\u{1f}")
+                )),
+                Step::Cleanup(dir) => out.push_str(&format!("{raw}\tcleanup\t{}\n", dir.display())),
             }
         }
     }
@@ -580,8 +600,13 @@ pub fn run(handover: &Path, plan_file: &Path, tools: &mut dyn Tools) -> Result<(
         .with_context(|| format!("cannot read {}", handover.display()))?;
     let h = parse_handover(&text)?;
     let p = plan(&h, tools);
+    write_plan(plan_file, &p)
+}
+
+/// Writes the plan for photoflow's darktable script, all at once.
+pub fn write_plan(plan_file: &Path, p: &[(PathBuf, Vec<Step>)]) -> Result<()> {
     let tmp = plan_file.with_extension("tmp");
-    std::fs::write(&tmp, format_plan(&p))?;
+    std::fs::write(&tmp, format_plan(p))?;
     std::fs::rename(&tmp, plan_file)?;
     Ok(())
 }

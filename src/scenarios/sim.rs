@@ -349,6 +349,9 @@ impl Sim {
                     Step::Duplicate { .. } | Step::Remove => {
                         unreachable!("aurora photos aren't simulated")
                     }
+                    Step::Import { .. } | Step::Cleanup(_) => {
+                        unreachable!("processing doesn't stitch")
+                    }
                 }
             }
         }
@@ -493,6 +496,18 @@ impl Driver for Sim {
 
     fn darktable_lens(&mut self) -> Result<String> {
         anyhow::bail!("not simulated: darktable's lens correction")
+    }
+
+    fn folder_from(&mut self, _: &[&str], _: u16) -> Result<Vec<PathBuf>> {
+        anyhow::bail!("not simulated: stitching")
+    }
+
+    fn use_photo(&mut self, _: &std::path::Path) -> Result<()> {
+        anyhow::bail!("not simulated: stitching")
+    }
+
+    fn stitch_folders(&self) -> Result<Vec<PathBuf>> {
+        anyhow::bail!("not simulated: stitching")
     }
 
     fn installed(&mut self, what: &str) -> Result<String> {

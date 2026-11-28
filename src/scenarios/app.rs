@@ -71,6 +71,8 @@ pub struct App {
     renderer: Option<crate::darktable::Darktable>,
     /// photoflow's configuration file the script runs the tool with.
     config_file: String,
+    /// Where the tool stitches (US-13).
+    stitch_dir: PathBuf,
 }
 
 /// Removes photoflow's styles from a copy of darktable's data.db.
@@ -191,6 +193,7 @@ impl App {
             cli: (cfg.darktable.cli.clone(), cfg.darktable_config_dir()?),
             renderer: None,
             config_file: String::new(),
+            stitch_dir: cfg.data_dir()?.join("stitch"),
         };
         app.wait_ready()?;
         // photoflow's script runs this photoflow with this configuration; it processes imported
@@ -748,6 +751,34 @@ impl Driver for App {
         self.lighttable()?;
         self.wait_for_sidecar(&photo, &before, 60);
         Ok(std::fs::read_to_string(sidecar_of(&photo))?)
+    }
+
+    fn folder_from(&mut self, files: &[&str], year: u16) -> Result<Vec<PathBuf>> {
+        self.lighttable()?;
+        self.photos += 1;
+        let dir = self.work.join("photos").join(self.photos.to_string());
+        std::fs::create_dir_all(&dir)?;
+        let mut photos = Vec::new();
+        for f in files {
+            let raw = locate(&self.photo_root, year, f)?;
+            let photo = dir.join(f);
+            std::fs::copy(&raw, &photo)?;
+            photos.push(photo);
+        }
+        self.call(&["import_n", &dir.to_string_lossy(), &files.len().to_string()])?;
+        Ok(photos)
+    }
+
+    fn use_photo(&mut self, photo: &Path) -> Result<()> {
+        self.current = Some(photo.to_path_buf());
+        Ok(())
+    }
+
+    fn stitch_folders(&self) -> Result<Vec<PathBuf>> {
+        let Ok(entries) = std::fs::read_dir(&self.stitch_dir) else {
+            return Ok(Vec::new());
+        };
+        Ok(entries.filter_map(|e| e.ok()).map(|e| e.path()).collect())
     }
 
     fn tag(&mut self, tag: &str) -> Result<()> {

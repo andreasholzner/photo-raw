@@ -20,7 +20,8 @@ from `luarc`) with the path of the program it was run from, and puts photoflow's
 starts. Without a configuration it writes an example one. To update, copy the new program over
 the old one and run `photoflow setup` again; then restart darktable.
 
-Needs `darktable-cli` (same version as the darktable you edit with).
+Needs `darktable-cli` (same version as the darktable you edit with) and, for stitching
+panoramas, hugin's command-line tools (`pto_gen`, `hugin_executor`).
 
 ## Configuration
 

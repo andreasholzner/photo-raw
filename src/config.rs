@@ -14,6 +14,10 @@ photo_root = "~/Pictures/raw"        # folder that contains the trip folders (re
 # app = "darktable"            # the darktable application, for the self-test's scenarios
 # config_dir = "~/.config/darktable"
 
+# [hugin]                     # panorama stitching (US-13)
+# pto_gen = "pto_gen"
+# executor = "hugin_executor"
+
 # [selftest]
 # size = 1000          # longest edge of the renders in pixels
 # max_mean_diff = 1.0  # tolerated mean difference, in 8-bit levels
@@ -33,6 +37,8 @@ pub struct Config {
     pub leave_out_before: Option<String>,
     #[serde(default)]
     pub darktable: DarktableConfig,
+    #[serde(default)]
+    pub hugin: HuginConfig,
     #[serde(default)]
     pub selftest: SelftestConfig,
     /// The file the configuration was read from (handed on to photoflow's darktable script).
@@ -54,6 +60,23 @@ impl Default for DarktableConfig {
             cli: "darktable-cli".into(),
             app: "darktable".into(),
             config_dir: None,
+        }
+    }
+}
+
+/// hugin's command-line programs (US-13).
+#[derive(Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HuginConfig {
+    pub pto_gen: String,
+    pub executor: String,
+}
+
+impl Default for HuginConfig {
+    fn default() -> Self {
+        Self {
+            pto_gen: "pto_gen".into(),
+            executor: "hugin_executor".into(),
         }
     }
 }

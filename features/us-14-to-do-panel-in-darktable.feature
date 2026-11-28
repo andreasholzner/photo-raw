@@ -158,7 +158,7 @@ Feature: US-14 — To-do panel in darktable
       And the second photo carries the tag "photoflow|class|day"
       When I select the first two photos
       Then the panel shows "selected: 2 photos · day · sigmoid 1, AgX 1 · dehaze off"
-      And only the buttons "AgX, sigmoid, dehaze on, mark as panorama set, process again" can be pressed
+      And only the buttons "AgX, sigmoid, dehaze on, mark and stitch, process again" can be pressed
 
   @darktable-app
   Rule: "process again" starts the selected photos from scratch

@@ -26,6 +26,13 @@ enum Command {
         /// Plan file for the darktable script to carry out
         plan: PathBuf,
     },
+    /// Stitch the panorama sets darktable hands over (called by photoflow's darktable script)
+    Stitch {
+        /// Hand-over file written by the darktable script
+        handover: PathBuf,
+        /// Plan file for the darktable script to carry out
+        plan: PathBuf,
+    },
     /// Try the aurora edit on raw photos, from darktable's defaults (development aid, US-10)
     #[command(hide = true)]
     AuroraEdit {
@@ -109,6 +116,10 @@ fn main() -> ExitCode {
         }
         Command::Selftest(Selftest::Accept) => selftest::accept(&cfg),
         Command::Process { handover, plan } => run_process(&cfg, &handover, &plan),
+        Command::Stitch { handover, plan } => {
+            let mut tools = photoflow::stitch::RealStitch::new(&cfg)?;
+            photoflow::stitch::run(&handover, &plan, &mut tools).map(|()| true)
+        }
         Command::Status { all } => {
             let list =
                 photoflow::status::read(&cfg.darktable_config_dir()?, cfg.leave_out_before())?;

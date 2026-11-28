@@ -67,7 +67,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-10](#us-10--aurora-auto-edit)                               | ✅     | Aurora auto-edit                               | [Automatic editing](#automatic-editing)         |
 | [US-11](#us-11--gradient-filter-proposal)                       | 🚫     | Gradient filter proposal                       | [Automatic editing](#automatic-editing)         |
 | [US-12](#us-12--panorama-sets)                                  | ✅     | Panorama sets                                  | [Panoramas](#panoramas)                         |
-| [US-13](#us-13--stitch-panoramas)                               | 📋     | Stitch panoramas                               | [Panoramas](#panoramas)                         |
+| [US-13](#us-13--stitch-panoramas)                               | 🚧     | Stitch panoramas                               | [Panoramas](#panoramas)                         |
 | [US-14](#us-14--to-do-panel-in-darktable)                       | 🚧     | To-do panel in darktable                       | [darktable integration](#darktable-integration) |
 | [US-15](#us-15--status-across-the-collection)                   | 🚧     | Status across the collection                   | [darktable integration](#darktable-integration) |
 | [US-16](#us-16--optional-export-step)                           | 📋     | Optional export step                           | [darktable integration](#darktable-integration) |
@@ -350,14 +350,20 @@ through the to-do panel (US-14).
 
 ### US-13 — Stitch panoramas
 
-**Planned 📋** — As the owner, I want confirmed sets stitched and back in my folder without manual
-steps.
+**In progress 🚧** — As the owner, I want confirmed sets stitched and back in my folder without
+manual steps.
 
-**Acceptance criteria:** Confirmed sets get the panorama style, are exported, stitched with
-hugin's automatic chain, and the normal (non-fused) result lands in the trip folder and the
-darktable library with the usual post-stitch edit. A failed alignment becomes an open step.
-Choosing a fused result instead is a later, optional open step. Deleting the source raws is an
-open step for the owner.
+**Acceptance criteria:** [us-13-stitch-panoramas.feature](../features/us-13-stitch-panoramas.feature).
+Not executable: how the panoramas look, checked by the owner. Choosing a fused result instead is a
+later, optional step.
+
+**Notes:** The owner's workflow (style "PanoramaV2 (Tageslicht)", export preset "Panorama Teil",
+hugin's automatic alignment and crop, result into the trip folder and film roll) with these
+choices (owner, 2026-11-28): stitching starts right after confirming; the other look (the tool's day look or the owner's
+style) is stitched as a second panorama, the first one stays; the rendered photos are deleted once darktable
+has the panorama; the source raws are only tagged, deleting them stays manual. Applied to a photo
+nobody has edited, darktable puts its scene-referred defaults (exposure, sigmoid, color
+calibration) under the style, which is why the 2026 panoramas needed only sharpening afterwards.
 
 **Decisions:** US-13 → ADR-0003
 

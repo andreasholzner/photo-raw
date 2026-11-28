@@ -176,12 +176,26 @@ local function apply_plan(text, by_sidecar)
     elseif img and action == "remove" then
       -- only the tool's own comparison duplicates, unchanged (US-10); never an original
       if img.duplicate_index > 0 then dt.database.delete(img) end
+    elseif img and action == "import" then
+      -- a stitched panorama (US-13), into the film roll of the set
+      local file, tags = arg:match("^([^\t]*)\t?(.*)$")
+      M.importing = true
+      local ok, new = pcall(dt.database.import, file)
+      M.importing = false
+      if ok and new then
+        for t in tags:gmatch("[^\31]+") do new:attach_tag(dt.tags.create(t)) end
+      else
+        dt.print("photoflow: cannot import " .. file .. ": " .. tostring(new))
+      end
+    elseif action == "cleanup" then
+      -- only the tool's own work folders for stitching (US-13)
+      if arg:match("/stitch/[^/]+$") then dt.control.execute("rm -rf " .. quote(arg)) end
     end
   end
 end
 
 -- `wishes`: tags chosen with a panel button (US-14); the tool sets them once the edit has them
-local function run(images, job, wishes)
+local function run(images, job, wishes, command)
   local by_sidecar = {}
   for _, img in ipairs(images) do by_sidecar[img.sidecar] = img end
   local bad = refresh_sidecars(images)
@@ -204,37 +218,44 @@ local function run(images, job, wishes)
   local config = dt.preferences.read(MODULE, "config", "string")
   local cmd = quote(M.program())
     .. (config ~= "" and (" --config " .. quote(config)) or "")
-    .. " process " .. quote(handover) .. " " .. quote(plan)
+    .. " " .. (command or "process") .. " " .. quote(handover) .. " " .. quote(plan)
     .. " 2>>" .. quote(dt.configuration.tmp_dir .. "/photoflow.log")
   local rc = dt.control.execute(cmd)
   if job.valid then job.percent = 0.9 end
   local text = read(plan)
   os.remove(handover); os.remove(plan)
   if rc ~= 0 or not text then
-    error("photoflow process failed (exit " .. tostring(rc) .. "), see " ..
+    error("photoflow " .. (command or "process") .. " failed (exit " .. tostring(rc) .. "), see " ..
       dt.configuration.tmp_dir .. "/photoflow.log")
   end
-  apply_plan(text, by_sidecar)
+  -- the panel's polling pauses meanwhile and a moment after: darktable reloads the collection and
+  -- thumbnails after imports and duplicates, and a refresh at the same time can crash it
+  M.applying = true
+  local ok, err = pcall(apply_plan, text, by_sidecar)
+  M.applying = false
+  M.quiet_until = os.time() + 2
+  if not ok then error(err) end
 end
 
 local queue = {}
 
 --- Hands `images` over to photoflow in the background, with the `wishes` of a panel button (tags,
 --- optional); runs one after another.
-function M.process(images, wishes)
+local function enqueue(images, wishes, command)
   if #images == 0 then return end
   local started = {}
   for _, img in ipairs(images) do started[#started + 1] = img.sidecar end
   M.last_started = started
-  queue[#queue + 1] = { images = images, wishes = wishes }
+  queue[#queue + 1] = { images = images, wishes = wishes, command = command }
   if M.busy then return end
   M.busy = true
   dt.control.dispatch(function()
     while #queue > 0 do
       local next_run = table.remove(queue, 1)
-      local job = dt.gui.create_job("photoflow: " .. #next_run.images .. " photos", true,
+      local what = next_run.command == "stitch" and "stitching " or ""
+      local job = dt.gui.create_job("photoflow: " .. what .. #next_run.images .. " photos", true,
         function(j) j.valid = false end)
-      local ok, err = pcall(run, next_run.images, job, next_run.wishes)
+      local ok, err = pcall(run, next_run.images, job, next_run.wishes, next_run.command)
       if job.valid then job.valid = false end
       if not ok then M.last_error = tostring(err); dt.print("photoflow: " .. tostring(err)) end
       M.runs = M.runs + 1
@@ -244,11 +265,22 @@ function M.process(images, wishes)
   end)
 end
 
+function M.process(images, wishes) enqueue(images, wishes, "process") end
+
+--- Stitches the panorama sets among `images` in the background (US-13), with the `wishes` of a
+--- panel button.
+function M.stitch(images, wishes) enqueue(images, wishes, "stitch") end
+
 -- Panorama sets (US-12): a set is a tag named after its first photo; proposals come from the tool.
 local SET = "photoflow|panorama|"
 local PROPOSAL = "photoflow|panorama proposal|"
 local REJECTED = "photoflow|not a panorama"
 local PANO_OPEN = "photoflow|open|panorama sets to confirm"
+
+local function has_tag(img, name)
+  for _, t in ipairs(img:get_tags()) do if t.name == name then return true end end
+  return false
+end
 
 local function detach_prefix(img, prefix)
   for _, t in ipairs(img:get_tags()) do
@@ -342,6 +374,31 @@ function M.confirm_set(images)
   M.mark_set(images)
 end
 
+--- The photos of the panorama sets of `images`, their panoramas included (US-13).
+local function set_members(images)
+  local sets = {}
+  for _, img in ipairs(images) do
+    for _, t in ipairs(img:get_tags()) do
+      if has_prefix(t.name, SET) then sets[t.name] = img.film end
+    end
+  end
+  local out = {}
+  for name, film in pairs(sets) do
+    for i = 1, #film do
+      if has_tag(film[i], name) then out[#out + 1] = film[i] end
+    end
+  end
+  return out
+end
+M.set_members = set_members
+
+--- Confirms the selection as a set, then stitches it (US-13).
+function M.confirm_and_stitch(images)
+  if #images < 2 then return end
+  M.confirm_set(images)
+  M.stitch(set_members({ images[1] }))
+end
+
 --- Rejects the proposal the selected photos come from: none of its photos is proposed again.
 function M.reject_set(images)
   local groups = proposals()
@@ -363,8 +420,8 @@ dt.register_event(MODULE .. "_pano_mark", "shortcut", function() M.mark_set(sele
   "photoflow: mark selection as panorama set")
 dt.register_event(MODULE .. "_pano_next", "shortcut", function() M.select_next_proposal() end,
   "photoflow: select next proposed panorama set")
-dt.register_event(MODULE .. "_pano_confirm", "shortcut", function() M.confirm_set(selected()) end,
-  "photoflow: confirm panorama set")
+dt.register_event(MODULE .. "_pano_confirm", "shortcut", function() M.confirm_and_stitch(selected()) end,
+  "photoflow: confirm and stitch panorama set")
 dt.register_event(MODULE .. "_pano_reject", "shortcut", function() M.reject_set(selected()) end,
   "photoflow: not a panorama")
 
@@ -388,11 +445,6 @@ local function film_images(film)
   local out = {}
   if film then for i = 1, #film do out[#out + 1] = film[i] end end
   return out
-end
-
-local function has_tag(img, name)
-  for _, t in ipairs(img:get_tags()) do if t.name == name then return true end end
-  return false
 end
 
 --- The folder's open steps, sorted by name: { { name =, images = }, … }.
@@ -523,6 +575,7 @@ end
 
 local LOOK, DEHAZE = "photoflow|look|", "photoflow|dehaze|"
 local SKY_COLOUR, SKY = "photoflow|sky colour|", "photoflow|sky|"
+local PANO_LOOK = "photoflow|panorama look|"
 local COMPARISON = "photoflow|comparison|"
 -- the owner's choices on a photo, forgotten by "process again"
 local CHOICES = { LOOK, DEHAZE, SKY_COLOUR, NIGHT_COLOUR, ANSWER }
@@ -552,6 +605,14 @@ function M.photo_state(img)
   elseif st.kind == "aurora" then
     local sky = tag_value(img, SKY)
     st.sky = sky == "blue-violet" and "violet sky" or (sky and "neutral sky" or nil)
+  elseif st.kind == "panorama" then
+    st.pano = tag_value(img, PANO_LOOK) == "my style" and "my style" or "day look"
+    -- another look is stitched from the set's photos (US-13): only while they're there
+    local sources = 0
+    for _, m in ipairs(M.set_members({ img })) do
+      if not has_tag(m, "photoflow|class|panorama") then sources = sources + 1 end
+    end
+    if sources < 2 then st.kind = "panorama, its photos are gone"; st.pano = nil end
   end
   return st
 end
@@ -565,6 +626,8 @@ local SWITCHES = {
   ["dehaze off"] = { "dehaze", "dehaze off", "day", DEHAZE .. "off" },
   ["neutral sky"] = { "sky", "neutral sky", "aurora", SKY_COLOUR .. "neutral" },
   ["violet sky"] = { "sky", "violet sky", "aurora", SKY_COLOUR .. "violet" },
+  ["day look"] = { "pano", "day look", "panorama", PANO_LOOK .. "day" },
+  ["my style"] = { "pano", "my style", "panorama", PANO_LOOK .. "my style" },
 }
 
 --- For the selected `images`: which buttons can change something (label → true/false), and the
@@ -572,7 +635,7 @@ local SWITCHES = {
 function M.selection_state(images)
   local states = {}
   for i, img in ipairs(images) do states[i] = M.photo_state(img) end
-  local active = { ["process again"] = #images > 0, ["mark as panorama set"] = #images > 1 }
+  local active = { ["process again"] = #images > 0, ["mark and stitch"] = #images > 1 }
   for label, sw in pairs(SWITCHES) do
     active[label] = false
     for _, st in ipairs(states) do
@@ -582,7 +645,7 @@ function M.selection_state(images)
   if #images == 0 then return active, "selected: nothing" end
   local parts = {}
   if #images > 1 then parts[1] = #images .. " photos" end
-  for _, key in ipairs({ "kind", "look", "dehaze", "sky" }) do
+  for _, key in ipairs({ "kind", "look", "dehaze", "sky", "pano" }) do
     local count, order = {}, {}
     for _, st in ipairs(states) do
       local v = st[key]
@@ -604,7 +667,18 @@ end
 
 -- a switch button: the tool edits the photos with the switch and sets its tag once the edit has it
 local function switch(label)
-  return function(images) M.process(images, { SWITCHES[label][4] }) end
+  local sw = SWITCHES[label]
+  if sw[3] == "panorama" then
+    -- the panorama's look: stitched again from its set (US-13)
+    return function(images)
+      local panoramas = {}
+      for _, img in ipairs(images) do
+        if M.photo_state(img).kind == "panorama" then panoramas[#panoramas + 1] = img end
+      end
+      M.stitch(M.set_members(panoramas), { sw[4] })
+    end
+  end
+  return function(images) M.process(images, { sw[4] }) end
 end
 
 --- The panel's buttons, by label: each acts on the selected photos.
@@ -615,15 +689,20 @@ M.buttons = {
   ["neutral"] = function(images) retag(images, NIGHT_COLOUR, "neutral"); M.process(aurora_photos()) end,
   ["violet"] = function(images) retag(images, NIGHT_COLOUR, "violet"); M.process(aurora_photos()) end,
   ["next set"] = function() M.select_next_proposal() end,
-  ["confirm set"] = function(images) M.confirm_set(images) end,
+  ["confirm and stitch"] = function(images) M.confirm_and_stitch(images) end,
   ["not a panorama"] = function(images) M.reject_set(images) end,
-  ["mark as panorama set"] = function(images) M.mark_set(images) end,
+  ["mark and stitch"] = function(images)
+    if #images < 2 then return end
+    M.mark_set(images); M.stitch(M.set_members({ images[1] }))
+  end,
   ["AgX"] = switch("AgX"),
   ["sigmoid"] = switch("sigmoid"),
   ["dehaze on"] = switch("dehaze on"),
   ["dehaze off"] = switch("dehaze off"),
   ["neutral sky"] = switch("neutral sky"),
   ["violet sky"] = switch("violet sky"),
+  ["day look"] = switch("day look"),
+  ["my style"] = switch("my style"),
   -- from the start: the photo's choices are forgotten (not those of other photos)
   ["process again"] = function(images)
     for _, img in ipairs(images) do
@@ -777,7 +856,7 @@ local function install_panel()
   local groups = {
     answer = row({ "day", "night" }),
     colour = row({ "neutral", "violet" }),
-    panorama = row({ "next set", "confirm set", "not a panorama" }),
+    panorama = row({ "next set", "confirm and stitch", "not a panorama" }),
     done = row({ "done" }),
   }
   local steps_box = nw("box") { orientation = "vertical", table.unpack(step_buttons) }
@@ -804,7 +883,8 @@ local function install_panel()
     row({ "AgX", "sigmoid" }),
     row({ "dehaze on", "dehaze off" }),
     row({ "neutral sky", "violet sky" }),
-    row({ "mark as panorama set", "process again" }),
+    row({ "day look", "my style" }),
+    row({ "mark and stitch", "process again" }),
     nw("section_label") { label = "other film rolls with open steps" },
     films_box,
     more,
@@ -901,7 +981,8 @@ dt.control.dispatch(function()
   local last
   while M.watching and not dt.control.ending do
     dt.control.sleep(333)
-    if M.refresh and dt.gui.current_view().id == "lighttable" then
+    if M.refresh and not M.applying and os.time() >= (M.quiet_until or 0)
+        and dt.gui.current_view().id == "lighttable" then
       local ok, key = pcall(on_screen)
       if ok and key ~= last then
         last = key
@@ -914,6 +995,8 @@ end)
 
 local imported = {}
 dt.register_event(MODULE, "post-import-image", function(_, img)
+  -- not the tool's own panoramas (US-13)
+  if M.importing then return end
   if dt.preferences.read(MODULE, "after_import", "bool") then imported[#imported + 1] = img end
 end)
 dt.register_event(MODULE, "post-import-film", function()

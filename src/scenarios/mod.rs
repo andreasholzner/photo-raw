@@ -48,6 +48,10 @@ pub const FEATURES: &[(&str, &str)] = &[
         include_str!("../../features/us-12-panorama-sets.feature"),
     ),
     (
+        "us-13-stitch-panoramas.feature",
+        include_str!("../../features/us-13-stitch-panoramas.feature"),
+    ),
+    (
         "us-14-to-do-panel-in-darktable.feature",
         include_str!("../../features/us-14-to-do-panel-in-darktable.feature"),
     ),
@@ -145,6 +149,13 @@ pub trait Driver: Send {
     /// The sidecar of a fresh copy of the photo under test after switching the lens correction
     /// on in the darkroom: what darktable sets for its lens by itself.
     fn darktable_lens(&mut self) -> Result<String>;
+    /// US-13: copies of these photos of the reference set's `year` in a new folder, imported
+    /// without the tool.
+    fn folder_from(&mut self, files: &[&str], year: u16) -> Result<Vec<PathBuf>>;
+    /// Makes `photo` the photo under test.
+    fn use_photo(&mut self, photo: &Path) -> Result<()>;
+    /// The tool's work folders for stitching that are still there.
+    fn stitch_folders(&self) -> Result<Vec<PathBuf>>;
     fn tag(&mut self, tag: &str) -> Result<()>;
     /// Detaches every tag starting with `prefix`.
     fn untag(&mut self, prefix: &str) -> Result<()>;
@@ -226,6 +237,8 @@ pub struct ScenarioWorld {
     status: Option<String>,
     /// US-17: a darktable configuration directory photoflow setup is run on.
     setup_dir: Option<PathBuf>,
+    /// US-13: the panorama's file before the scenario's action.
+    picture: Option<Vec<u8>>,
     driver: Arc<Mutex<dyn Driver>>,
 }
 
@@ -261,6 +274,7 @@ impl ScenarioWorld {
             cutoff: None,
             status: None,
             setup_dir: None,
+            picture: None,
             shots: Vec::new(),
             proposal_sizes: None,
             skyline: None,
@@ -1811,6 +1825,101 @@ fn still_metadata(w: &mut ScenarioWorld, tag: String, stars: u8) {
         w.with("read rating and label", |d| d.meta(None)),
         (stars, true)
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// US-13 — Stitch panoramas
+// ---------------------------------------------------------------------------------------------
+
+/// Two photos of the Fløya folder (January 2026) proposed as a set.
+fn proposed_from(w: &mut ScenarioWorld, files: &[&str]) {
+    w.folder = w.with("import the photos", |d| d.folder_from(files, 2026));
+    let f = w.folder.clone();
+    let name = first_stem(&f);
+    tag_photos(w, &f, &format!("{}{name}", crate::panorama::PROPOSAL_TAG));
+    tag_photos(w, &f, &open_tag(crate::panorama::OPEN_STEP));
+}
+
+#[given("a proposed set of two overlapping photos")]
+fn proposed_overlapping(w: &mut ScenarioWorld) {
+    proposed_from(w, &["_DSC8266.ARW", "_DSC8267.ARW"]);
+}
+
+#[given("a proposed set of two photos that don't overlap")]
+fn proposed_apart(w: &mut ScenarioWorld) {
+    // the city and the fjord: no overlap (hugin finds two image groups)
+    proposed_from(w, &["_DSC8269.ARW", "_DSC8282.ARW"]);
+}
+
+#[when(expr = "I choose it and press {string}")]
+fn choose_it_press(w: &mut ScenarioWorld, button: String) {
+    choose(w);
+    press(w, &button);
+}
+
+fn panorama_file(w: &ScenarioWorld, name: &str) -> PathBuf {
+    w.folder[0].parent().expect("a folder").join(name)
+}
+
+#[then(
+    expr = "the folder has the panorama {string}, in darktable with the tags {string} and {string}"
+)]
+fn has_panorama(w: &mut ScenarioWorld, name: String, a: String, b: String) {
+    let file = panorama_file(w, &name);
+    assert!(file.is_file(), "no {}", file.display());
+    let tags = w.with("read tags", |d| d.tags_of(&file));
+    for t in [a, b] {
+        assert!(tags.contains(&t), "no {t}: {tags:?}");
+    }
+}
+
+#[then(expr = "both photos carry the tag {string}")]
+fn both_carry(w: &mut ScenarioWorld, tag: String) {
+    for i in 0..2 {
+        assert!(carries(w, i, &tag), "photo {i}: no {tag}");
+    }
+}
+
+#[then("no rendered parts are left")]
+fn no_parts_left(w: &mut ScenarioWorld) {
+    let left = w.with("look for the parts", |d| d.stitch_folders());
+    assert!(left.is_empty(), "left: {left:?}");
+}
+
+#[then(expr = "the open step {string} lists both photos")]
+fn lists_both(w: &mut ScenarioWorld, name: String) {
+    for i in 0..2 {
+        assert!(carries(w, i, &open_tag(&name)), "photo {i}: not listed");
+    }
+}
+
+#[then("the folder has no panorama")]
+fn no_panorama(w: &mut ScenarioWorld) {
+    let dir = w.folder[0].parent().expect("a folder").to_path_buf();
+    let tifs: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "tif"))
+        .collect();
+    assert!(tifs.is_empty(), "{tifs:?}");
+}
+
+#[given("a panorama the tool has stitched in the day look")]
+fn stitched_day(w: &mut ScenarioWorld) {
+    proposed_overlapping(w);
+    choose(w);
+    press(w, "confirm and stitch");
+    let file = panorama_file(w, "_DSC8266 - _DSC8267.tif");
+    w.picture = Some(std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display())));
+    w.with("the panorama", |d| d.use_photo(&file));
+}
+
+#[then("the first panorama is unchanged")]
+fn first_unchanged(w: &mut ScenarioWorld) {
+    let file = panorama_file(w, "_DSC8266 - _DSC8267.tif");
+    let now = std::fs::read(&file).expect("the first panorama");
+    assert!(Some(now) == w.picture, "the first panorama changed");
 }
 
 // ---------------------------------------------------------------------------------------------

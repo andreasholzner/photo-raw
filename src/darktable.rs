@@ -99,6 +99,56 @@ impl Darktable {
         }
         Ok(())
     }
+
+    /// Exports `source` at full size as a 16-bit TIFF to `out` (US-13): with the edit in `xmp`,
+    /// darktable's automatic presets when `presets` (as for a photo opened the first time), and
+    /// the owner's style `style` on top.
+    pub fn export_tiff(
+        &self,
+        source: &Path,
+        xmp: &Path,
+        out: &Path,
+        presets: bool,
+        style: Option<&str>,
+    ) -> Result<()> {
+        let name = source.file_name().context("source without file name")?;
+        let link = self.links.join(name);
+        if link.symlink_metadata().is_ok() {
+            std::fs::remove_file(&link)?;
+        }
+        std::os::unix::fs::symlink(source, &link)?;
+        if out.exists() {
+            std::fs::remove_file(out)?;
+        }
+        let mut cmd = Command::new(&self.cli);
+        cmd.arg(&link).arg(xmp).arg(out).args([
+            "--hq",
+            "true",
+            "--apply-custom-presets",
+            if presets { "true" } else { "false" },
+        ]);
+        if let Some(style) = style {
+            cmd.args(["--style", style]);
+        }
+        let result = cmd
+            .arg("--core")
+            .arg("--configdir")
+            .arg(&self.config_copy)
+            .args(["--library", ":memory:"])
+            .args(["--conf", "plugins/imageio/format/tiff/bpp=16"])
+            .output()
+            .with_context(|| format!("cannot run {}", self.cli))?;
+        if !out.is_file() {
+            let stderr = String::from_utf8_lossy(&result.stderr);
+            let tail: Vec<&str> = stderr.lines().rev().take(5).collect();
+            bail!(
+                "darktable-cli exported nothing for {}: {}",
+                source.display(),
+                tail.join(" | ")
+            );
+        }
+        Ok(())
+    }
 }
 
 fn never_write_sidecars(rc: &str) -> String {
