@@ -51,6 +51,9 @@ pub struct Photo {
     pub sidecar: PathBuf,
     pub altered: bool,
     pub tags: Vec<String>,
+    /// Choices made with a button of the to-do panel (US-14), as tags: they replace the photo's
+    /// tags with the same prefix for this run, and are set on it only once its edit has them.
+    pub wishes: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,16 +119,21 @@ pub fn parse_handover(text: &str) -> Result<Handover> {
         let f: Vec<&str> = line.split('\t').collect();
         match f.as_slice() {
             ["darkroom", v] => darkroom_open = Some(*v == "1"),
-            ["photo", raw, sidecar, altered, tags] => photos.push(Photo {
-                raw: PathBuf::from(raw),
-                sidecar: PathBuf::from(sidecar),
-                altered: *altered == "1",
-                tags: tags
-                    .split('\u{1f}')
-                    .filter(|t| !t.is_empty())
-                    .map(String::from)
-                    .collect(),
-            }),
+            ["photo", raw, sidecar, altered, tags, wishes @ ..] if wishes.len() <= 1 => {
+                let list = |t: &str| -> Vec<String> {
+                    t.split('\u{1f}')
+                        .filter(|t| !t.is_empty())
+                        .map(String::from)
+                        .collect()
+                };
+                photos.push(Photo {
+                    raw: PathBuf::from(raw),
+                    sidecar: PathBuf::from(sidecar),
+                    altered: *altered == "1",
+                    tags: list(tags),
+                    wishes: wishes.first().map(|w| list(w)).unwrap_or_default(),
+                })
+            }
             _ => bail!("hand-over line {}: unexpected {line:?}", n + 1),
         }
     }
@@ -140,6 +148,11 @@ pub fn parse_handover(text: &str) -> Result<Handover> {
 /// (US-10) and panorama proposals (US-12).
 pub fn plan(handover: &Handover, tools: &mut dyn Tools) -> Vec<(PathBuf, Vec<Step>)> {
     use crate::nights;
+    let wished = Handover {
+        darkroom_open: handover.darkroom_open,
+        photos: handover.photos.iter().map(with_wishes).collect(),
+    };
+    let handover = &wished;
     let captures: Vec<Option<crate::exif::Capture>> = handover
         .photos
         .iter()
@@ -163,10 +176,24 @@ pub fn plan(handover: &Handover, tools: &mut dyn Tools) -> Vec<(PathBuf, Vec<Ste
     let mut plan: Vec<(PathBuf, Vec<Step>)> = Vec::new();
     for (i, p) in handover.photos.iter().enumerate() {
         let mut aurora = false;
+        let mut edit = None;
         let choice = choice_of(night_of[i]);
-        let steps = match decide(handover.darkroom_open, p, tools, choice, &mut aurora) {
-            Ok(Some(steps)) => steps,
-            Ok(None) => Vec::new(),
+        let steps = match decide(
+            handover.darkroom_open,
+            p,
+            tools,
+            choice,
+            &mut aurora,
+            &mut edit,
+        ) {
+            Ok(steps) => {
+                let mut steps = steps.unwrap_or_default();
+                for w in p.wishes.iter().filter(|w| honoured(w, edit)) {
+                    steps.push(Step::Untag(wish_prefix(w).to_string()));
+                    steps.push(Step::Tag(w.clone()));
+                }
+                steps
+            }
             Err(e) => {
                 eprintln!("{}: {e:#}", p.raw.display());
                 vec![
@@ -192,6 +219,34 @@ pub fn plan(handover: &Handover, tools: &mut dyn Tools) -> Vec<(PathBuf, Vec<Ste
         propose_panoramas(handover, &captures, &mut plan);
     }
     plan
+}
+
+/// The photo with its wishes in place of its tags with the same prefix.
+fn with_wishes(p: &Photo) -> Photo {
+    let mut tags: Vec<String> = p
+        .tags
+        .iter()
+        .filter(|t| !p.wishes.iter().any(|w| t.starts_with(wish_prefix(w))))
+        .cloned()
+        .collect();
+    tags.extend(p.wishes.iter().cloned());
+    Photo { tags, ..p.clone() }
+}
+
+/// The part of a wish that names the choice: up to its last "|".
+fn wish_prefix(wish: &str) -> &str {
+    wish.rfind('|').map_or(wish, |i| &wish[..=i])
+}
+
+/// Whether the photo's edit, the tool's edit of this kind (`None`: no edit of the tool's), has
+/// the wish: the day look and dehaze only a day edit, the sky colour only an aurora edit.
+fn honoured(wish: &str, edit: Option<&str>) -> bool {
+    let needs = match wish_prefix(wish) {
+        day_edit::LOOK_TAG | day_edit::DEHAZE_TAG => Some("day"),
+        crate::nights::SKY_COLOUR_TAG => Some("aurora"),
+        _ => None,
+    };
+    edit.is_some() && (needs.is_none() || needs == edit)
 }
 
 /// Comparison duplicates in the other colour for undecided nights (US-10).
@@ -313,6 +368,7 @@ fn decide(
     tools: &mut dyn Tools,
     night: crate::nights::Choice,
     aurora_original: &mut bool,
+    edit: &mut Option<&'static str>,
 ) -> Result<Option<Vec<Step>>> {
     let library = LibraryState {
         is_altered: p.altered,
@@ -344,11 +400,11 @@ fn decide(
         }
     };
     if class == "aurora" {
-        return decide_aurora(p, tools, &state, &history, night, aurora_original);
+        return decide_aurora(p, tools, &state, &history, night, aurora_original, edit);
     }
     let mut steps = vec![Step::Clear, tag(format!("{CLASS_TAG}{class}"))];
     if class == "night" {
-        return decide_night(p, tools, &state, &history, steps);
+        return decide_night(p, tools, &state, &history, steps, edit);
     }
 
     // US-9: the day edit
@@ -363,6 +419,7 @@ fn decide(
         && !tools.outdated(&history)
     {
         // the edit stays; a look tag that confirms it answers the snow question
+        *edit = Some("day");
         let snow = format!("{OPEN_TAG}{SNOW_CHECK_LOOK}");
         if switches.look.is_some() && p.tags.contains(&snow) {
             let keep = p
@@ -381,6 +438,7 @@ fn decide(
     let text = tools.sidecar_text(p)?;
     let solved = tools.day_edit(p, &text, wanted)?;
     let path = tools.write_edit(p, &solved.xmp)?;
+    *edit = Some("day");
     steps.insert(1, Step::Apply(path));
     steps.push(tag(edit_tag(&sidecar::parse(&solved.xmp)?)));
     if !solved.reached || tools.clipped_share(p)? > day_edit::CLIP_SHARE {
@@ -400,12 +458,14 @@ fn decide_night(
     state: &EditState,
     history: &sidecar::History,
     mut steps: Vec<Step>,
+    edit: &mut Option<&'static str>,
 ) -> Result<Option<Vec<Step>>> {
     let own_night = history
         .steps
         .iter()
         .any(|s| s.operation == "toneequal" && s.multi_name == "photoflow star punch");
     if *state == EditState::OwnEdit && own_night && !tools.outdated(history) {
+        *edit = Some("night");
         return Ok(None);
     }
     if let Some(why) = tools.edits_blocked()? {
@@ -418,6 +478,7 @@ fn decide_night(
         return Ok(Some(steps));
     };
     let path = tools.write_edit(p, &solved.xmp)?;
+    *edit = Some("night");
     steps.insert(1, Step::Apply(path));
     steps.push(Step::Tag(edit_tag(&sidecar::parse(&solved.xmp)?)));
     if !solved.reached {
@@ -435,6 +496,7 @@ fn decide_aurora(
     history: &sidecar::History,
     night: crate::nights::Choice,
     aurora_original: &mut bool,
+    edit: &mut Option<&'static str>,
 ) -> Result<Option<Vec<Step>>> {
     use crate::nights::{self, Choice};
     let _ = history;
@@ -458,6 +520,7 @@ fn decide_aurora(
     }
     if *state == EditState::OwnEdit && p.tags.contains(&sky) && !tools.outdated(history) {
         // the edit stays; only the night's question may change
+        *edit = Some("aurora");
         let mut steps = night_tags;
         if decided {
             steps.push(Step::Untag(question));
@@ -474,6 +537,7 @@ fn decide_aurora(
     let text = tools.sidecar_text(p)?;
     let solved = tools.aurora_edit(p, &text, colour)?;
     let path = tools.write_edit(p, &solved.xmp)?;
+    *edit = Some("aurora");
     steps.insert(1, Step::Apply(path));
     steps.push(Step::Untag(nights::SKY_TAG.to_string()));
     steps.push(tag(sky));
@@ -905,6 +969,64 @@ mod tests {
         );
     }
 
+    fn wished(raw: &str, altered: bool, tags: &[&str], wishes: &[&str]) -> Handover {
+        let line = format!("{}\t{}", photo(raw, altered, tags), wishes.join("\u{1f}"));
+        parse_handover(&format!("darkroom\t0\n{line}\n")).unwrap()
+    }
+
+    #[test]
+    fn a_wish_is_set_once_the_edit_has_it() {
+        let h = wished(
+            "/p/a.ARW",
+            false,
+            &["photoflow|look|agx"],
+            &["photoflow|look|sigmoid"],
+        );
+        let p = plan(&h, &mut fake(|_: &Photo| Ok(Class::Day)));
+        let steps = &p[0].1;
+        assert!(steps.iter().any(|s| matches!(s, Step::Apply(_))));
+        let at = |want: &Step| steps.iter().position(|s| s == want);
+        let untag = at(&Step::Untag("photoflow|look|".into())).expect("the old look goes");
+        let tag = at(&Step::Tag("photoflow|look|sigmoid".into())).expect("the new look");
+        assert!(untag < tag);
+    }
+
+    #[test]
+    fn a_wish_on_a_photo_edited_by_hand_is_not_set() {
+        let h = wished(
+            "/p/a.ARW",
+            true,
+            &["photoflow|look|agx"],
+            &["photoflow|look|sigmoid"],
+        );
+        let p = plan(&h, &mut fake(|_: &Photo| Ok(Class::Day)));
+        assert_eq!(tags_of(&p[0].1), vec![format!("{LEFT_TAG}edited by hand")]);
+        assert!(!p[0].1.iter().any(|s| matches!(s, Step::Untag(_))));
+    }
+
+    #[test]
+    fn a_wish_the_edit_doesnt_use_is_not_set() {
+        // the day look on an aurora photo, the sky colour on a day photo
+        let h = wished("/p/a.ARW", false, &[], &["photoflow|look|sigmoid"]);
+        let p = plan(&h, &mut fake(|_: &Photo| Ok(Class::Aurora)));
+        assert!(
+            !tags_of(&p[0].1)
+                .iter()
+                .any(|t| t.starts_with(day_edit::LOOK_TAG))
+        );
+        let h = wished("/p/a.ARW", false, &[], &["photoflow|sky colour|violet"]);
+        let p = plan(&h, &mut fake(|_: &Photo| Ok(Class::Day)));
+        assert!(
+            !tags_of(&p[0].1)
+                .iter()
+                .any(|t| t.starts_with(crate::nights::SKY_COLOUR_TAG))
+        );
+        // the sky colour on an aurora photo is
+        let p = plan(&h, &mut fake(|_: &Photo| Ok(Class::Aurora)));
+        assert!(tags_of(&p[0].1).contains(&"photoflow|sky colour|violet".to_string()));
+        assert!(tags_of(&p[0].1).contains(&"photoflow|sky|blue-violet".to_string()));
+    }
+
     /// Aurora photos taken a minute apart on one night (file names "/n/<minute>.ARW").
     struct Night {
         /// The sidecar text per photo (an import, or the tool's edit).
@@ -1066,6 +1188,7 @@ mod tests {
             sidecar: PathBuf::from("/n/1_01.ARW.xmp"),
             altered: true,
             tags: dup_tags,
+            wishes: Vec::new(),
         });
         let mut sidecars = std::collections::HashMap::new();
         sidecars.insert(PathBuf::from("/n/1.ARW.xmp"), neutral.clone());

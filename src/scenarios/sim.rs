@@ -304,6 +304,7 @@ impl Sim {
                         sidecar: raw.with_extension("ARW.xmp"),
                         altered: p.library.is_altered,
                         tags: p.library.tags.clone(),
+                        wishes: Vec::new(),
                     }
                 })
                 .collect(),

@@ -49,6 +49,16 @@ Feature: US-14 — To-do panel in darktable
       And the open step "check exposure" lists two of them and "day or night?" the third
       When I choose "check exposure", keep one of its photos selected and press "done"
       Then the open step "check exposure" lists only the other photo
+      And darktable shows only the other photo of the step
+
+  @darktable-app
+  Rule: Once a step has no photos left, the panel shows the whole folder again
+
+    Scenario: Answering the last photo of a step
+      Given a folder of three photos
+      And the open step "check exposure" lists two of them and "day or night?" the third
+      When I choose "day or night?" and press "day"
+      Then darktable shows all three photos of the folder
 
   Rule: I answer "day or night?" with a button
     The button tags the photo "photoflow|day or night|day" or "…|night" and starts the tool on
@@ -92,8 +102,10 @@ Feature: US-14 — To-do panel in darktable
       Then darktable shows all three photos of the folder
 
   @darktable-app
-  Rule: For the selected photos, buttons switch the day look and dehaze and start the tool again
-    The buttons set the same tags I can set by hand (US-9) and replace the opposite one.
+  Rule: For the selected photos, buttons switch the day look, dehaze and the sky colour
+    The buttons start the tool on the selected photos with the choice. Once the tool's edit has
+    it, the photo carries the same tag I can set by hand (US-9, US-10), in place of the opposite
+    one; a photo the tool leaves alone keeps its tags.
 
     Scenario Outline: Pressing "<button>"
       Given a folder of three photos
@@ -108,3 +120,55 @@ Feature: US-14 — To-do panel in darktable
         | AgX        | photoflow\|look\|sigmoid  | photoflow\|look\|agx      |
         | dehaze on  | photoflow\|dehaze\|off    | photoflow\|dehaze\|on     |
         | dehaze off | photoflow\|dehaze\|on     | photoflow\|dehaze\|off    |
+
+    Scenario: A look button on a photo I edited by hand
+      Given a photo I edited by hand
+      When I select it and press "sigmoid"
+      Then it carries the tag "photoflow|left alone|edited by hand"
+      And it doesn't carry the tag "photoflow|look|sigmoid"
+
+    Scenario: One aurora photo in the other sky colour
+      Given an aurora photo the tool has edited in a "neutral" night
+      When I select it and press "violet sky"
+      Then its sky background is "blue-violet"
+      And it carries the tag "photoflow|sky colour|violet"
+
+  @darktable-app
+  Rule: The panel shows the state of the selected photos
+    A line "selected: …" sums up their edits, from their tags; a button is inactive when it would
+    change nothing for them: the day look and dehaze only for day photos, the sky colour only for
+    aurora photos, nothing for photos edited by hand.
+
+    Scenario Outline: <photo>
+      Given a folder of three photos
+      And the first photo carries the tags "<tags>"
+      When I select the first photo
+      Then the panel shows "<line>"
+      And only the buttons "<active>" can be pressed
+
+      Examples:
+        | photo                     | tags                                                    | line                                 | active                        |
+        | A day photo in sigmoid    | photoflow\|class\|day+photoflow\|look\|sigmoid          | selected: day · sigmoid · dehaze off | AgX, dehaze on, process again |
+        | A violet aurora photo     | photoflow\|class\|aurora+photoflow\|sky\|blue-violet     | selected: aurora · violet sky        | neutral sky, process again    |
+        | A photo I edited by hand  | photoflow\|left alone\|edited by hand                    | selected: edited by hand             | process again                 |
+
+    Scenario: Two photos in different looks
+      Given a folder of three photos
+      And the first photo carries the tags "photoflow|class|day+photoflow|look|sigmoid"
+      And the second photo carries the tag "photoflow|class|day"
+      When I select the first two photos
+      Then the panel shows "selected: 2 photos · day · sigmoid 1, AgX 1 · dehaze off"
+      And only the buttons "AgX, sigmoid, dehaze on, mark as panorama set, process again" can be pressed
+
+  @darktable-app
+  Rule: "process again" starts the selected photos from scratch
+    It forgets my choices on them (look, dehaze, sky colour, night colour, day or night), not
+    those on other photos.
+
+    Scenario: Choices are forgotten for the selected photo only
+      Given a folder of three photos
+      And the first photo carries the tags "photoflow|look|sigmoid+photoflow|dehaze|on+photoflow|sky colour|violet+photoflow|night colour|violet+photoflow|day or night|day"
+      And the second photo carries the tag "photoflow|night colour|violet"
+      When I select the first photo and press "process again"
+      Then the first photo carries none of the tags "photoflow|look|sigmoid+photoflow|dehaze|on+photoflow|sky colour|violet+photoflow|night colour|violet+photoflow|day or night|day"
+      And the second photo still carries the tag "photoflow|night colour|violet"

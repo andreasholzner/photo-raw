@@ -180,7 +180,8 @@ local function apply_plan(text, by_sidecar)
   end
 end
 
-local function run(images, job)
+-- `wishes`: tags chosen with a panel button (US-14); the tool sets them once the edit has them
+local function run(images, job, wishes)
   local by_sidecar = {}
   for _, img in ipairs(images) do by_sidecar[img.sidecar] = img end
   local bad = refresh_sidecars(images)
@@ -195,7 +196,7 @@ local function run(images, job)
       local tags = {}
       for _, t in ipairs(img:get_tags()) do tags[#tags + 1] = t.name end
       lines[#lines + 1] = table.concat({ "photo", raw_path(img), img.sidecar,
-        img.is_altered and "1" or "0", table.concat(tags, "\31") }, "\t")
+        img.is_altered and "1" or "0", table.concat(tags, "\31"), table.concat(wishes or {}, "\31") }, "\t")
     end
   end
   local f = assert(io.open(handover, "w")); f:write(table.concat(lines, "\n"), "\n"); f:close()
@@ -218,21 +219,22 @@ end
 
 local queue = {}
 
---- Hands `images` over to photoflow in the background; runs one after another.
-function M.process(images)
+--- Hands `images` over to photoflow in the background, with the `wishes` of a panel button (tags,
+--- optional); runs one after another.
+function M.process(images, wishes)
   if #images == 0 then return end
   local started = {}
   for _, img in ipairs(images) do started[#started + 1] = img.sidecar end
   M.last_started = started
-  queue[#queue + 1] = images
+  queue[#queue + 1] = { images = images, wishes = wishes }
   if M.busy then return end
   M.busy = true
   dt.control.dispatch(function()
     while #queue > 0 do
-      local next_images = table.remove(queue, 1)
-      local job = dt.gui.create_job("photoflow: " .. #next_images .. " photos", true,
+      local next_run = table.remove(queue, 1)
+      local job = dt.gui.create_job("photoflow: " .. #next_run.images .. " photos", true,
         function(j) j.valid = false end)
-      local ok, err = pcall(run, next_images, job)
+      local ok, err = pcall(run, next_run.images, job, next_run.wishes)
       if job.valid then job.valid = false end
       if not ok then M.last_error = tostring(err); dt.print("photoflow: " .. tostring(err)) end
       M.runs = M.runs + 1
@@ -519,6 +521,92 @@ local function aurora_photos()
   return out
 end
 
+local LOOK, DEHAZE = "photoflow|look|", "photoflow|dehaze|"
+local SKY_COLOUR, SKY = "photoflow|sky colour|", "photoflow|sky|"
+local COMPARISON = "photoflow|comparison|"
+-- the owner's choices on a photo, forgotten by "process again"
+local CHOICES = { LOOK, DEHAZE, SKY_COLOUR, NIGHT_COLOUR, ANSWER }
+
+local function tag_value(img, prefix)
+  for _, t in ipairs(img:get_tags()) do
+    if has_prefix(t.name, prefix) then return t.name:sub(#prefix + 1) end
+  end
+end
+
+--- What the panel knows of a photo's edit, from its tags: { kind =, look =, dehaze =, sky = };
+--- kind is the class ("day", "night", "aurora"), "comparison duplicate", "edited by hand",
+--- "left alone: <why>", "open step" or "not processed".
+function M.photo_state(img)
+  local st = {}
+  local left, class = tag_value(img, "photoflow|left alone|"), tag_value(img, "photoflow|class|")
+  if tag_value(img, COMPARISON) then st.kind = "comparison duplicate"
+  elseif left == "edited by hand" then st.kind = "edited by hand"
+  elseif left then st.kind = "left alone: " .. left
+  elseif class then st.kind = class
+  elseif tag_value(img, OPEN) then st.kind = "open step"
+  else st.kind = "not processed" end
+  if st.kind == "day" then
+    st.look = tag_value(img, LOOK) == "sigmoid" and "sigmoid" or "AgX"
+    st.dehaze = (has_tag(img, DEHAZE .. "on") and not has_tag(img, DEHAZE .. "off")) and "dehaze on"
+      or "dehaze off"
+  elseif st.kind == "aurora" then
+    local sky = tag_value(img, SKY)
+    st.sky = sky == "blue-violet" and "violet sky" or (sky and "neutral sky" or nil)
+  end
+  return st
+end
+
+-- the buttons that switch the edit of the selected photos: the part of the state they set, its
+-- value, and the kind of photo whose edit has it
+local SWITCHES = {
+  ["AgX"] = { "look", "AgX", "day", LOOK .. "agx" },
+  ["sigmoid"] = { "look", "sigmoid", "day", LOOK .. "sigmoid" },
+  ["dehaze on"] = { "dehaze", "dehaze on", "day", DEHAZE .. "on" },
+  ["dehaze off"] = { "dehaze", "dehaze off", "day", DEHAZE .. "off" },
+  ["neutral sky"] = { "sky", "neutral sky", "aurora", SKY_COLOUR .. "neutral" },
+  ["violet sky"] = { "sky", "violet sky", "aurora", SKY_COLOUR .. "violet" },
+}
+
+--- For the selected `images`: which buttons can change something (label → true/false), and the
+--- line "selected: …" with their state.
+function M.selection_state(images)
+  local states = {}
+  for i, img in ipairs(images) do states[i] = M.photo_state(img) end
+  local active = { ["process again"] = #images > 0, ["mark as panorama set"] = #images > 1 }
+  for label, sw in pairs(SWITCHES) do
+    active[label] = false
+    for _, st in ipairs(states) do
+      if st.kind == sw[3] and st[sw[1]] ~= sw[2] then active[label] = true; break end
+    end
+  end
+  if #images == 0 then return active, "selected: nothing" end
+  local parts = {}
+  if #images > 1 then parts[1] = #images .. " photos" end
+  for _, key in ipairs({ "kind", "look", "dehaze", "sky" }) do
+    local count, order = {}, {}
+    for _, st in ipairs(states) do
+      local v = st[key]
+      if v then
+        if not count[v] then count[v] = 0; order[#order + 1] = v end
+        count[v] = count[v] + 1
+      end
+    end
+    if #order == 1 and count[order[1]] == #images then
+      parts[#parts + 1] = order[1]
+    elseif #order > 0 then
+      local each = {}
+      for _, v in ipairs(order) do each[#each + 1] = v .. " " .. count[v] end
+      parts[#parts + 1] = table.concat(each, ", ")
+    end
+  end
+  return active, "selected: " .. table.concat(parts, " · ")
+end
+
+-- a switch button: the tool edits the photos with the switch and sets its tag once the edit has it
+local function switch(label)
+  return function(images) M.process(images, { SWITCHES[label][4] }) end
+end
+
 --- The panel's buttons, by label: each acts on the selected photos.
 M.buttons = {
   ["done"] = function(images) if M.chosen then done(images, M.chosen) end end,
@@ -530,11 +618,19 @@ M.buttons = {
   ["confirm set"] = function(images) M.confirm_set(images) end,
   ["not a panorama"] = function(images) M.reject_set(images) end,
   ["mark as panorama set"] = function(images) M.mark_set(images) end,
-  ["AgX"] = function(images) retag(images, "photoflow|look|", "agx"); M.process(images) end,
-  ["sigmoid"] = function(images) retag(images, "photoflow|look|", "sigmoid"); M.process(images) end,
-  ["dehaze on"] = function(images) retag(images, "photoflow|dehaze|", "on"); M.process(images) end,
-  ["dehaze off"] = function(images) retag(images, "photoflow|dehaze|", "off"); M.process(images) end,
-  ["process again"] = function(images) M.process(images) end,
+  ["AgX"] = switch("AgX"),
+  ["sigmoid"] = switch("sigmoid"),
+  ["dehaze on"] = switch("dehaze on"),
+  ["dehaze off"] = switch("dehaze off"),
+  ["neutral sky"] = switch("neutral sky"),
+  ["violet sky"] = switch("violet sky"),
+  -- from the start: the photo's choices are forgotten (not those of other photos)
+  ["process again"] = function(images)
+    for _, img in ipairs(images) do
+      for _, p in ipairs(CHOICES) do detach_prefix(img, p) end
+    end
+    M.process(images)
+  end,
   ["leave this film roll out"] = function() M.leave_out(true) end,
   ["take this film roll back in"] = function() M.leave_out(false) end,
 }
@@ -668,13 +764,16 @@ local function install_panel()
     clicked_callback = function() M.leave_out(true) end }
   local take_back = nw("button") { label = "take this film roll back in", visible = false,
     clicked_callback = function() M.leave_out(false) end }
+  local by_label = {}
   local function row(labels)
     local box = nw("box") { orientation = "horizontal" }
     for _, l in ipairs(labels) do
-      box[#box + 1] = nw("button") { label = l, clicked_callback = function() M.press(l) end }
+      by_label[l] = nw("button") { label = l, clicked_callback = function() M.press(l) end }
+      box[#box + 1] = by_label[l]
     end
     return box
   end
+  local selected_line = nw("label") { label = "", halign = "start", ellipsize = "end" }
   local groups = {
     answer = row({ "day", "night" }),
     colour = row({ "neutral", "violet" }),
@@ -701,8 +800,10 @@ local function install_panel()
     nw("section_label") { label = "chosen step" },
     groups.answer, groups.colour, groups.panorama, groups.done,
     nw("section_label") { label = "selected photos" },
+    selected_line,
     row({ "AgX", "sigmoid" }),
     row({ "dehaze on", "dehaze off" }),
+    row({ "neutral sky", "violet sky" }),
     row({ "mark as panorama set", "process again" }),
     nw("section_label") { label = "other film rolls with open steps" },
     films_box,
@@ -712,6 +813,12 @@ local function install_panel()
   function M.refresh()
     if not M.chosen then M.folder = current_folder() end
     local steps = M.open_steps()
+    -- a step I've answered for all its photos: back to the whole folder
+    if M.chosen then
+      local open = false
+      for _, s in ipairs(steps) do if s.name == M.chosen then open = true end end
+      if not open then M.chosen = nil; filter(nil) end
+    end
     local folder = M.folder and M.folder.path:match("[^/]*$") or "no folder"
     local c = M.counts()
     local st = M.state(steps, c)
@@ -737,6 +844,14 @@ local function install_panel()
     whole.visible = M.chosen ~= nil
     local g = M.chosen and (STEP_GROUPS[M.chosen] or "done")
     for name, box in pairs(groups) do box.visible = (name == g) end
+
+    local active, line = M.selection_state(selected_images())
+    for label, b in pairs(by_label) do
+      if active[label] ~= nil then b.sensitive = active[label] end
+    end
+    selected_line.label = line
+    selected_line.tooltip = line
+    M.shown = { active = active, line = line }
 
     local others = M.other_films()
     for i, b in ipairs(film_buttons) do
@@ -768,9 +883,33 @@ end
 dt.register_event(MODULE .. "_todo_view", "view-changed", function()
   if M.refresh then M.refresh() end
 end)
--- the folder on screen changes without an event: check when the mouse moves over a photo
-dt.register_event(MODULE .. "_todo_hover", "mouse-over-image-changed", function(_, img)
-  if M.refresh and not M.chosen and img and (not M.folder or img.film.id ~= M.folder.id) then M.refresh() end
+-- darktable has no Lua event for a changed selection or collection: the panel looks three times a
+-- second whether the selected photos (and, for a few, their tags) or the photos on screen changed
+local WATCHED_TAGS = 20
+local function on_screen()
+  local sel, key = dt.gui.selection(), {}
+  for _, img in ipairs(sel) do
+    key[#key + 1] = img.id
+    if #sel <= WATCHED_TAGS then key[#key + 1] = #img:get_tags() end
+  end
+  local c = dt.collection
+  key[#key + 1] = "|" .. #c .. "|" .. (#c > 0 and c[1].id or "")
+  return table.concat(key, ",")
+end
+M.watching = true
+dt.control.dispatch(function()
+  local last
+  while M.watching and not dt.control.ending do
+    dt.control.sleep(333)
+    if M.refresh and dt.gui.current_view().id == "lighttable" then
+      local ok, key = pcall(on_screen)
+      if ok and key ~= last then
+        last = key
+        local done, err = pcall(M.refresh)
+        if not done then M.last_error = tostring(err) end
+      end
+    end
+  end
 end)
 
 local imported = {}

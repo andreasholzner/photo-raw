@@ -182,6 +182,13 @@ function commands.todo(action, arg)
       if film.path == arg then photoflow.open_film(film); dt.control.sleep(500); return "" end
     end
     error("no film roll " .. arg)
+  elseif action == "buttons" then
+    -- what the panel shows for the selected photos: the line, then the buttons that can be pressed
+    local shown = photoflow.shown or { active = {}, line = "" }
+    local labels = {}
+    for label, on in pairs(shown.active) do if on then labels[#labels + 1] = label end end
+    table.sort(labels)
+    return shown.line .. "\n" .. table.concat(labels, ", ")
   elseif action == "started" then
     return table.concat(photoflow.last_started or {}, "\31")
   end

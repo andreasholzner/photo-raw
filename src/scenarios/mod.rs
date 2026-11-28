@@ -1154,6 +1154,7 @@ fn night_of(w: &mut ScenarioWorld, tags: &[Vec<String>]) {
             sidecar: PathBuf::from(format!("/night/{}.ARW.xmp", i + 1)),
             altered: false,
             tags: t.clone(),
+            wishes: Vec::new(),
         })
         .collect();
     w.night = Some((
@@ -1992,6 +1993,106 @@ fn select_first_press(w: &mut ScenarioWorld, button: String) {
     let first = w.folder[0].to_string_lossy().to_string();
     w.with("select", |d| d.todo("select", &first));
     press(w, &button);
+}
+
+#[when("I select the first photo")]
+fn select_first(w: &mut ScenarioWorld) {
+    show_folder(w);
+    let first = w.folder[0].to_string_lossy().to_string();
+    w.with("select", |d| d.todo("select", &first));
+}
+
+#[when("I select the first two photos")]
+fn select_first_two(w: &mut ScenarioWorld) {
+    show_folder(w);
+    let two = w.folder[..2].to_vec();
+    w.with("select", |d| d.select(&two));
+    // the panel looks at the selection three times a second
+    std::thread::sleep(std::time::Duration::from_millis(800));
+}
+
+/// What the panel shows for the selected photos: its line, the buttons that can be pressed.
+fn buttons(w: &mut ScenarioWorld) -> (String, String) {
+    let text = w.with("read the panel", |d| d.todo("buttons", ""));
+    let (line, active) = text.split_once('\n').unwrap_or((&text, ""));
+    (line.to_string(), active.to_string())
+}
+
+#[then(expr = "the panel shows {string}")]
+fn panel_shows(w: &mut ScenarioWorld, want: String) {
+    assert_eq!(buttons(w).0, want);
+}
+
+#[then(expr = "only the buttons {string} can be pressed")]
+fn only_buttons(w: &mut ScenarioWorld, want: String) {
+    let mut want: Vec<&str> = want.split(", ").collect();
+    want.sort();
+    assert_eq!(buttons(w).1, want.join(", "));
+}
+
+#[when(expr = "I select it and press {string}")]
+fn select_it_press(w: &mut ScenarioWorld, button: String) {
+    let photo = w.with("the photo under test", |d| d.current_photo());
+    let p = photo.to_string_lossy().to_string();
+    w.with("show its folder", |d| d.todo("show", &p));
+    w.with("select", |d| d.todo("select", &p));
+    press(w, &button);
+}
+
+fn its_tags(w: &mut ScenarioWorld) -> Vec<String> {
+    let photo = w.with("the photo under test", |d| d.current_photo());
+    w.with("read tags", |d| d.tags_of(&photo))
+}
+
+#[then(expr = "it carries the tag {string}")]
+fn it_carries(w: &mut ScenarioWorld, tag: String) {
+    let tags = its_tags(w);
+    assert!(tags.contains(&tag), "no {tag}: {tags:?}");
+}
+
+#[then(expr = "it doesn't carry the tag {string}")]
+fn it_doesnt_carry(w: &mut ScenarioWorld, tag: String) {
+    let tags = its_tags(w);
+    assert!(!tags.contains(&tag), "still {tag}: {tags:?}");
+}
+
+#[given(expr = "the first photo carries the tags {string}")]
+fn first_carries_tags(w: &mut ScenarioWorld, tags: String) {
+    let f = w.folder[..1].to_vec();
+    for t in tags.split('+') {
+        tag_photos(w, &f, t);
+    }
+}
+
+#[given(expr = "the second photo carries the tag {string}")]
+fn second_carries(w: &mut ScenarioWorld, tag: String) {
+    let f = w.folder[1..2].to_vec();
+    tag_photos(w, &f, &tag);
+}
+
+#[then(expr = "the first photo carries none of the tags {string}")]
+fn first_carries_none(w: &mut ScenarioWorld, tags: String) {
+    let p = w.folder[0].clone();
+    let now = w.with("read tags", |d| d.tags_of(&p));
+    for t in tags.split('+') {
+        assert!(!now.iter().any(|n| n == t), "still {t}: {now:?}");
+    }
+}
+
+#[then(expr = "the second photo still carries the tag {string}")]
+fn second_still_carries(w: &mut ScenarioWorld, tag: String) {
+    assert!(carries(w, 1, &tag), "no {tag}");
+}
+
+#[then("darktable shows only the other photo of the step")]
+fn shows_other(w: &mut ScenarioWorld) {
+    let shown: Vec<PathBuf> = w
+        .with("read the collection", |d| d.todo("collection", ""))
+        .split('\u{1f}')
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    assert_eq!(shown, w.folder[1..2].to_vec(), "shown");
 }
 
 #[then(expr = "the open step {string} lists only the other photo")]

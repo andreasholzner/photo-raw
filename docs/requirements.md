@@ -374,7 +374,10 @@ darktable.
 
 **Notes:** The panel lists every open step the tool records, so the steps of later stories
 (deleting source raws US-13, export US-16) appear without changes to
-it. Processing after an import, and switching it off, is US-8's.
+it. Processing after an import, and switching it off, is US-8's. After the first manual test
+(owner, 2026-11-28): the buttons show the selected photos' state and set a choice's tag only
+once the tool's edit has it; the sky colour per photo gets buttons; a step answered for all its
+photos returns to the whole folder; "process again" forgets the selected photos' choices.
 
 **Decisions:** US-14 → ADR-0001, ADR-0002
 
