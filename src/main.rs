@@ -159,8 +159,10 @@ fn report(result: anyhow::Result<bool>) -> ExitCode {
 /// it writes the example one for the owner to complete.
 fn setup(config_file: Option<&std::path::Path>) -> anyhow::Result<()> {
     let path = config::Config::path(config_file)?;
-    let dt_config = if path.is_file() {
-        config::Config::load(Some(&path))?.darktable_config_dir()?
+    let (dt_config, tools) = if path.is_file() {
+        let cfg = config::Config::load(Some(&path))?;
+        let tools = photoflow::setup::check_tools(&cfg.darktable, &cfg.hugin);
+        (cfg.darktable_config_dir()?, tools)
     } else {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
@@ -170,11 +172,16 @@ fn setup(config_file: Option<&std::path::Path>) -> anyhow::Result<()> {
             "wrote the configuration {}: set photo_root in it to the folder with your trip folders",
             path.display()
         );
-        config::default_darktable_config_dir()?
+        let tools = photoflow::setup::check_tools(&Default::default(), &Default::default());
+        (config::default_darktable_config_dir()?, tools)
     };
     let program = std::env::current_exe()?;
     let program = program.canonicalize().unwrap_or(program);
     for line in photoflow::setup::install(&dt_config, &program)? {
+        println!("{line}");
+    }
+    println!("Programs photoflow runs (change their paths in the configuration):");
+    for line in tools {
         println!("{line}");
     }
     println!("Restart darktable to load the script.");

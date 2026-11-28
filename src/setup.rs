@@ -5,8 +5,10 @@
 //! The styles are only put next to the script; darktable imports them itself when it starts (the
 //! script does so), because only darktable writes its databases (ADR-0001).
 
+use crate::config::{DarktableConfig, HuginConfig};
 use anyhow::{Context, Result};
-use std::path::Path;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 
 /// photoflow's darktable script.
 pub const SCRIPT: &str = include_str!("../darktable/lua/photoflow.lua");
@@ -108,9 +110,77 @@ pub fn install(darktable_config: &Path, program: &Path) -> Result<Vec<String>> {
     Ok(done)
 }
 
+/// Where `program` is: a name is looked up in `path` (like `$PATH`), a path (with a `/`) is taken
+/// as it is; `None` if it isn't there or can't be run.
+pub fn find_tool(program: &str, path: Option<&OsStr>) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    let runnable = |p: &Path| {
+        p.metadata()
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    };
+    if program.contains('/') {
+        let p = PathBuf::from(program);
+        return runnable(&p).then_some(p);
+    }
+    std::env::split_paths(path?)
+        .map(|dir| dir.join(program))
+        .find(|p| runnable(p))
+}
+
+/// The programs photoflow runs, with what it needs them for, from the configuration.
+pub fn tools<'a>(dt: &'a DarktableConfig, hugin: &'a HuginConfig) -> Vec<(&'a str, &'static str)> {
+    vec![
+        (dt.cli.as_str(), "renders and checks photos"),
+        (dt.app.as_str(), "the editor; the self-test's scenarios"),
+        (hugin.pto_gen.as_str(), "stitching panoramas"),
+        (hugin.executor.as_str(), "stitching panoramas"),
+        ("curl", "downloads the sky model once"),
+        ("xvfb-run", "the self-test's scenarios, on a virtual screen"),
+    ]
+}
+
+/// One line per program: found (with its path) or not.
+pub fn check_tools(dt: &DarktableConfig, hugin: &HuginConfig) -> Vec<String> {
+    let path = std::env::var_os("PATH");
+    let tools = tools(dt, hugin);
+    let width = tools.iter().map(|(p, _)| p.len()).max().unwrap_or(0);
+    tools
+        .into_iter()
+        .map(
+            |(program, purpose)| match find_tool(program, path.as_deref()) {
+                Some(p) => format!(
+                    "  found      {program:width$}  {}  ({purpose})",
+                    p.display()
+                ),
+                None => format!("  NOT FOUND  {program:width$}  ({purpose})"),
+            },
+        )
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tools_are_found_in_the_path_or_by_their_path() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("photoflow-tools-{}", std::process::id()));
+        let (a, b) = (dir.join("a"), dir.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let tool = b.join("pto_gen");
+        std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+        std::fs::write(a.join("pto_gen"), "not runnable").unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = std::env::join_paths([&a, &b]).unwrap();
+
+        assert_eq!(find_tool("pto_gen", Some(&path)), Some(tool.clone()));
+        assert_eq!(find_tool("hugin_executor", Some(&path)), None);
+        assert_eq!(find_tool(tool.to_str().unwrap(), None), Some(tool.clone()));
+        assert_eq!(find_tool(a.join("pto_gen").to_str().unwrap(), None), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn the_script_records_the_program() {

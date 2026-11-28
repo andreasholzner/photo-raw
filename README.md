@@ -17,7 +17,8 @@ photoflow setup
 `photoflow setup` installs the darktable script (`~/.config/darktable/lua/photoflow.lua`, loaded
 from `luarc`) with the path of the program it was run from, and puts photoflow's styles into
 `~/.config/darktable/photoflow-styles/`; darktable imports the ones it doesn't have yet when it
-starts. Without a configuration it writes an example one. To update, copy the new program over
+starts. It also lists the programs photoflow runs and whether it found them, with their paths.
+Without a configuration it writes an example one. To update, copy the new program over
 the old one and run `photoflow setup` again; then restart darktable.
 
 Needs `darktable-cli` (same version as the darktable you edit with) and, for stitching
