@@ -43,8 +43,7 @@ The stories of a step are worked on in parallel: those that wait for long render
 
 | Step | Rendering-heavy     | Code-only            | Why here                                                                    |
 |------|---------------------|----------------------|-----------------------------------------------------------------------------|
-| 5    |                     | US-14                | The panorama sets and the open steps are used through the to-do panel |
-| 6    |                     | US-16, US-15         | Export and the collection status make it usable day to day |
+| 6    |                     | US-16                | Export makes it usable day to day |
 
 ## Story index
 
@@ -67,8 +66,8 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-11](#us-11--gradient-filter-proposal)                       | 🚫     | Gradient filter proposal                       | [Automatic editing](#automatic-editing)         |
 | [US-12](#us-12--panorama-sets)                                  | ✅     | Panorama sets                                  | [Panoramas](#panoramas)                         |
 | [US-13](#us-13--stitch-panoramas)                               | ✅     | Stitch panoramas                               | [Panoramas](#panoramas)                         |
-| [US-14](#us-14--to-do-panel-in-darktable)                       | 🚧     | To-do panel in darktable                       | [darktable integration](#darktable-integration) |
-| [US-15](#us-15--status-across-the-collection)                   | 🚧     | Status across the collection                   | [darktable integration](#darktable-integration) |
+| [US-14](#us-14--to-do-panel-in-darktable)                       | ✅     | To-do panel in darktable                       | [darktable integration](#darktable-integration) |
+| [US-15](#us-15--status-across-the-collection)                   | ✅     | Status across the collection                   | [darktable integration](#darktable-integration) |
 | [US-16](#us-16--optional-export-step)                           | 📋     | Optional export step                           | [darktable integration](#darktable-integration) |
 | [US-17](#us-17--installation-on-the-owners-machine)             | ✅     | Installation on the owner's machine            | [darktable integration](#darktable-integration) |
 | [US-18](#us-18--aurora-base-pipeline)                           | ✅     | Aurora base pipeline                           | [Foundation](#foundation)                       |
@@ -376,7 +375,7 @@ calibration) under the style, which is why the 2026 panoramas needed only sharpe
 
 ### US-14 — To-do panel in darktable
 
-**In progress 🚧** — As the owner, I see in darktable what is still open for the current folder and
+**Done ✅** — As the owner, I see in darktable what is still open for the current folder and
 act on it there.
 
 **Acceptance criteria:** [us-14-to-do-panel-in-darktable.feature](../features/us-14-to-do-panel-in-darktable.feature).
@@ -384,8 +383,8 @@ Not executable: the panel's look and its buttons used with the mouse, checked by
 darktable.
 
 **Notes:** The panel lists every open step the tool records, so the steps of later stories
-(deleting source raws US-13, export US-16) appear without changes to
-it. Processing after an import, and switching it off, is US-8's. After the first manual test
+(export US-16) appear without changes to it. Processing after an import, and switching it off,
+is US-8's. After the first manual test
 (owner, 2026-11-28): the buttons show the selected photos' state and set a choice's tag only
 once the tool's edit has it; the sky colour per photo gets buttons; a step answered for all its
 photos returns to the whole folder; "process again" forgets the selected photos' choices.
@@ -394,7 +393,7 @@ photos returns to the whole folder; "process again" forgets the selected photos'
 
 ### US-15 — Status across the collection
 
-**In progress 🚧** — As the owner, I see in darktable which other film rolls still have open steps,
+**Done ✅** — As the owner, I see in darktable which other film rolls still have open steps,
 so nothing is forgotten between editing sessions.
 
 **Acceptance criteria:** [us-15-status-across-the-collection.feature](../features/us-15-status-across-the-collection.feature).
