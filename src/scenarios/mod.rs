@@ -1175,6 +1175,7 @@ fn night_of(w: &mut ScenarioWorld, tags: &[Vec<String>]) {
         crate::process::Handover {
             darkroom_open: false,
             photos,
+            night_colours: Vec::new(),
         },
         Vec::new(),
     ));
@@ -1915,6 +1916,17 @@ fn stitched_day(w: &mut ScenarioWorld) {
     w.with("the panorama", |d| d.use_photo(&file));
 }
 
+#[when("I select the first panorama")]
+fn select_first_panorama(w: &mut ScenarioWorld) {
+    let photo = w.with("the panorama", |d| d.current_photo());
+    let p = photo.to_string_lossy().to_string();
+    w.with("show its folder", |d| d.todo("show", &p));
+    w.with("select", |d| d.todo("select", &p));
+    // the panel looks at the selection three times a second, not while the tool's plan is
+    // applied and for two seconds after
+    std::thread::sleep(std::time::Duration::from_millis(2500));
+}
+
 #[then("the first panorama is unchanged")]
 fn first_unchanged(w: &mut ScenarioWorld) {
     let file = panorama_file(w, "_DSC8266 - _DSC8267.tif");
@@ -2259,6 +2271,42 @@ fn started_third(w: &mut ScenarioWorld) {
 fn started_first(w: &mut ScenarioWorld) {
     let f = w.folder[..1].to_vec();
     started_on(w, &f);
+}
+
+#[then(expr = "all three photos carry the tag {string}")]
+fn all_three_carry(w: &mut ScenarioWorld, tag: String) {
+    for i in 0..3 {
+        assert!(carries(w, i, &tag), "photo {}: no {tag}", i + 1);
+    }
+}
+
+#[then(expr = "the first two photos carry the tag {string}")]
+fn first_two_carry(w: &mut ScenarioWorld, tag: String) {
+    for i in 0..2 {
+        assert!(carries(w, i, &tag), "photo {}: no {tag}", i + 1);
+    }
+}
+
+#[then(expr = "the third photo doesn't carry the tag {string}")]
+fn third_doesnt_carry(w: &mut ScenarioWorld, tag: String) {
+    assert!(!carries(w, 2, &tag), "still {tag}");
+}
+
+#[then("the tool has been started on the first two photos")]
+fn started_first_two(w: &mut ScenarioWorld) {
+    let f = w.folder[..2].to_vec();
+    started_on(w, &f);
+}
+
+#[then("the night colour of the second photo has been handed over with it")]
+fn handed_night_colour(w: &mut ScenarioWorld) {
+    let got: Vec<PathBuf> = w
+        .with("read the last hand-over", |d| d.todo("night_colours", ""))
+        .split('\u{1f}')
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    assert_eq!(got, w.folder[1..2].to_vec());
 }
 
 #[then("the tool has been started on all three photos")]

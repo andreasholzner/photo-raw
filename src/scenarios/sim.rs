@@ -308,6 +308,7 @@ impl Sim {
                     }
                 })
                 .collect(),
+            night_colours: Vec::new(),
         };
         let mut tools = SimTools {
             sidecars: photos

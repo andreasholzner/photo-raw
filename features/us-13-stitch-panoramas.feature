@@ -31,10 +31,13 @@ Feature: US-13 — Stitch panoramas
     "PanoramaV2 (Tageslicht)" on darktable's defaults, as darktable applies it to a photo nobody
     has edited. The other look is stitched from the set's photos as
     "<first> - <last> (my style).tif" or "… (day look).tif", next to the first panorama, which
-    stays as it is.
+    stays as it is. Each look is stitched once: a look the set has already can't be pressed.
 
     Scenario: My style next to the day look
       Given a panorama the tool has stitched in the day look
       When I select it and press "my style"
       Then the folder has the panorama "_DSC8266 - _DSC8267 (my style).tif", in darktable with the tags "photoflow|class|panorama" and "photoflow|panorama look|my style"
       And the first panorama is unchanged
+      When I select the first panorama
+      Then the panel shows "selected: panorama · day look"
+      And only the buttons "process again" can be pressed

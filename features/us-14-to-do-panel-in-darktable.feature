@@ -85,15 +85,25 @@ Feature: US-14 — To-do panel in darktable
 
   @darktable-app
   Rule: I choose a night's sky colour with a button
-    The button tags the selected photo with the night colour (US-10) and starts the tool on the
-    folder's aurora photos, their comparison duplicates included.
+    The buttons "this night: neutral / violet" tag the photos darktable shows of the selected
+    photo's night with the night colour (US-10) and start the tool on them, comparison duplicates
+    included; photos outside the filter stay as they are. While a night is undecided, all its
+    aurora photos carry the question, so the filter shows them all.
 
     Scenario: Choosing violet
       Given a folder of three photos
       And the open step "sky colour: neutral or violet?" lists all three
       When I choose "sky colour: neutral or violet?", keep one of its photos selected and press "violet"
-      Then that photo carries the tag "photoflow|night colour|violet"
+      Then all three photos carry the tag "photoflow|night colour|violet"
       And the tool has been started on all three photos
+
+    Scenario: Photos outside the filter stay as they are
+      Given a folder of three photos
+      And the open step "sky colour: neutral or violet?" lists two of them and "day or night?" the third
+      When I choose "sky colour: neutral or violet?", keep one of its photos selected and press "violet"
+      Then the first two photos carry the tag "photoflow|night colour|violet"
+      And the third photo doesn't carry the tag "photoflow|night colour|violet"
+      And the tool has been started on the first two photos
 
     Scenario: The comparison duplicates are shown with the night's photos
       Given a folder of three photos
@@ -163,7 +173,7 @@ Feature: US-14 — To-do panel in darktable
   @darktable-app
   Rule: "process again" starts the selected photos from scratch
     It forgets my choices on them (look, dehaze, sky colour, night colour, day or night), not
-    those on other photos.
+    those on other photos: a night colour on another photo of the night still holds for them.
 
     Scenario: Choices are forgotten for the selected photo only
       Given a folder of three photos
@@ -172,3 +182,9 @@ Feature: US-14 — To-do panel in darktable
       When I select the first photo and press "process again"
       Then the first photo carries none of the tags "photoflow|look|sigmoid+photoflow|dehaze|on+photoflow|sky colour|violet+photoflow|night colour|violet+photoflow|day or night|day"
       And the second photo still carries the tag "photoflow|night colour|violet"
+
+    Scenario: The night keeps its colour
+      Given a folder of three photos
+      And the second photo carries the tag "photoflow|night colour|violet"
+      When I select the first photo and press "process again"
+      Then the night colour of the second photo has been handed over with it

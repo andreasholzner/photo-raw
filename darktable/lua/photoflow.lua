@@ -194,8 +194,34 @@ local function apply_plan(text, by_sidecar)
   end
 end
 
+-- the night's sky colour (US-10), on any photo of the night
+local NIGHT_COLOUR_TAG = "photoflow|night colour|"
+
+--- The photos of the film rolls of `images` that aren't among them but carry a night's sky
+--- colour: their night keeps its choice although they aren't handed over.
+local function night_colour_lines(images)
+  local handed, films, out = {}, {}, {}
+  for _, img in ipairs(images) do handed[img.id] = true; films[img.film.id] = img.film end
+  for _, film in pairs(films) do
+    for i = 1, #film do
+      local img = film[i]
+      if not handed[img.id] then
+        local tags, colour = {}, false
+        for _, t in ipairs(img:get_tags()) do
+          tags[#tags + 1] = t.name
+          if has_prefix(t.name, NIGHT_COLOUR_TAG) then colour = true end
+        end
+        if colour then
+          out[#out + 1] = table.concat({ "night colour", raw_path(img), table.concat(tags, "\31") }, "\t")
+        end
+      end
+    end
+  end
+  return out
+end
+
 -- `wishes`: tags chosen with a panel button (US-14); the tool sets them once the edit has them
-local function run(images, job, wishes, command)
+local function run(images, job, wishes, command, night_colours)
   local by_sidecar = {}
   for _, img in ipairs(images) do by_sidecar[img.sidecar] = img end
   local bad = refresh_sidecars(images)
@@ -213,6 +239,7 @@ local function run(images, job, wishes, command)
         img.is_altered and "1" or "0", table.concat(tags, "\31"), table.concat(wishes or {}, "\31") }, "\t")
     end
   end
+  for _, l in ipairs(night_colours or {}) do lines[#lines + 1] = l end
   local f = assert(io.open(handover, "w")); f:write(table.concat(lines, "\n"), "\n"); f:close()
 
   local config = dt.preferences.read(MODULE, "config", "string")
@@ -246,7 +273,11 @@ local function enqueue(images, wishes, command)
   local started = {}
   for _, img in ipairs(images) do started[#started + 1] = img.sidecar end
   M.last_started = started
-  queue[#queue + 1] = { images = images, wishes = wishes, command = command }
+  -- the night colours as they are when the photos are handed over (an answer has just set them)
+  local night_colours = night_colour_lines(images)
+  M.last_night_colours = {}
+  for _, l in ipairs(night_colours) do M.last_night_colours[#M.last_night_colours + 1] = l:match("^[^\t]*\t([^\t]*)") end
+  queue[#queue + 1] = { images = images, wishes = wishes, command = command, night_colours = night_colours }
   if M.busy then return end
   M.busy = true
   dt.control.dispatch(function()
@@ -255,7 +286,8 @@ local function enqueue(images, wishes, command)
       local what = next_run.command == "stitch" and "stitching " or ""
       local job = dt.gui.create_job("photoflow: " .. what .. #next_run.images .. " photos", true,
         function(j) j.valid = false end)
-      local ok, err = pcall(run, next_run.images, job, next_run.wishes, next_run.command)
+      local ok, err = pcall(run, next_run.images, job, next_run.wishes, next_run.command,
+        next_run.night_colours)
       if job.valid then job.valid = false end
       if not ok then M.last_error = tostring(err); dt.print("photoflow: " .. tostring(err)) end
       M.runs = M.runs + 1
@@ -559,18 +591,36 @@ local function done(images, step)
   for _, img in ipairs(images) do detach_prefix(img, OPEN .. step) end
 end
 
--- the folder's aurora photos, comparison duplicates included (US-10)
-local function aurora_photos()
-  local out = {}
-  for _, img in ipairs(film_images(M.folder)) do
-    for _, t in ipairs(img:get_tags()) do
-      if t.name == "photoflow|class|aurora" or has_prefix(t.name, "photoflow|comparison|")
-        or t.name == OPEN .. "sky colour: neutral or violet?" then
-        out[#out + 1] = img; break
-      end
-    end
+-- the night of a photo, from noon to noon (as the tool's): the date half a day before it was taken
+local function night_of(img)
+  local y, mo, d, h, mi, se = (img.exif_datetime_taken or ""):match("^(%d+):(%d+):(%d+) (%d+):(%d+):(%d+)")
+  if not y then return nil end
+  local t = os.time({ year = tonumber(y), month = tonumber(mo), day = tonumber(d), hour = tonumber(h),
+    min = tonumber(mi), sec = tonumber(se) })
+  return os.date("%Y-%m-%d", t - 12 * 3600)
+end
+
+--- The photos darktable shows (the chosen step's) of the nights of `images`, and `images`:
+--- the night's colour is chosen for them (US-10), not for photos outside the filter.
+local function shown_night_photos(images)
+  local nights, out, seen = {}, {}, {}
+  for _, img in ipairs(images) do
+    local n = night_of(img)
+    if n then nights[n] = true end
+    out[#out + 1] = img; seen[img.id] = true
+  end
+  for _, img in ipairs(dt.collection) do
+    local n = night_of(img)
+    if not seen[img.id] and n and nights[n] then out[#out + 1] = img; seen[img.id] = true end
   end
   return out
+end
+
+local function choose_night_colour(images, value)
+  if #images == 0 then return end
+  local night = shown_night_photos(images)
+  retag(night, NIGHT_COLOUR, value)
+  M.process(night)
 end
 
 local LOOK, DEHAZE = "photoflow|look|", "photoflow|dehaze|"
@@ -608,9 +658,12 @@ function M.photo_state(img)
   elseif st.kind == "panorama" then
     st.pano = tag_value(img, PANO_LOOK) == "my style" and "my style" or "day look"
     -- another look is stitched from the set's photos (US-13): only while they're there
+    -- the looks the set has panoramas in already: each look is stitched once
     local sources = 0
+    st.looks = {}
     for _, m in ipairs(M.set_members({ img })) do
-      if not has_tag(m, "photoflow|class|panorama") then sources = sources + 1 end
+      if not has_tag(m, "photoflow|class|panorama") then sources = sources + 1
+      else st.looks[tag_value(m, PANO_LOOK) == "my style" and "my style" or "day look"] = true end
     end
     if sources < 2 then st.kind = "panorama, its photos are gone"; st.pano = nil end
   end
@@ -639,7 +692,9 @@ function M.selection_state(images)
   for label, sw in pairs(SWITCHES) do
     active[label] = false
     for _, st in ipairs(states) do
-      if st.kind == sw[3] and st[sw[1]] ~= sw[2] then active[label] = true; break end
+      if st.kind == sw[3] and st[sw[1]] ~= sw[2] and not (st.looks and st.looks[sw[2]]) then
+        active[label] = true; break
+      end
     end
   end
   if #images == 0 then return active, "selected: nothing" end
@@ -686,8 +741,8 @@ M.buttons = {
   ["done"] = function(images) if M.chosen then done(images, M.chosen) end end,
   ["day"] = function(images) retag(images, ANSWER, "day"); M.process(images) end,
   ["night"] = function(images) retag(images, ANSWER, "night"); M.process(images) end,
-  ["neutral"] = function(images) retag(images, NIGHT_COLOUR, "neutral"); M.process(aurora_photos()) end,
-  ["violet"] = function(images) retag(images, NIGHT_COLOUR, "violet"); M.process(aurora_photos()) end,
+  ["neutral"] = function(images) choose_night_colour(images, "neutral") end,
+  ["violet"] = function(images) choose_night_colour(images, "violet") end,
   ["next set"] = function() M.select_next_proposal() end,
   ["confirm and stitch"] = function(images) M.confirm_and_stitch(images) end,
   ["not a panorama"] = function(images) M.reject_set(images) end,
@@ -844,8 +899,10 @@ local function install_panel()
   local take_back = nw("button") { label = "take this film roll back in", visible = false,
     clicked_callback = function() M.leave_out(false) end }
   local by_label = {}
-  local function row(labels)
+  -- a row of buttons, after a `caption` if there is one
+  local function row(labels, caption)
     local box = nw("box") { orientation = "horizontal" }
+    if caption then box[1] = nw("label") { label = caption, halign = "start" } end
     for _, l in ipairs(labels) do
       by_label[l] = nw("button") { label = l, clicked_callback = function() M.press(l) end }
       box[#box + 1] = by_label[l]
@@ -855,7 +912,7 @@ local function install_panel()
   local selected_line = nw("label") { label = "", halign = "start", ellipsize = "end" }
   local groups = {
     answer = row({ "day", "night" }),
-    colour = row({ "neutral", "violet" }),
+    colour = row({ "neutral", "violet" }, "this night:"),
     panorama = row({ "next set", "confirm and stitch", "not a panorama" }),
     done = row({ "done" }),
   }
@@ -882,7 +939,7 @@ local function install_panel()
     selected_line,
     row({ "AgX", "sigmoid" }),
     row({ "dehaze on", "dehaze off" }),
-    row({ "neutral sky", "violet sky" }),
+    row({ "neutral sky", "violet sky" }, "this photo:"),
     row({ "day look", "my style" }),
     row({ "mark and stitch", "process again" }),
     nw("section_label") { label = "other film rolls with open steps" },

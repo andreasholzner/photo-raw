@@ -61,6 +61,9 @@ pub struct Handover {
     /// darktable showed the darkroom when it handed the photos over.
     pub darkroom_open: bool,
     pub photos: Vec<Photo>,
+    /// Photos of the same folders that weren't handed over but carry a night's sky colour
+    /// (US-10): their night keeps its choice. Only their raw and tags are known.
+    pub night_colours: Vec<Photo>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,31 +128,39 @@ pub const NIGHT_CHECK_LOOK: &str = "night: check look";
 pub fn parse_handover(text: &str) -> Result<Handover> {
     let mut darkroom_open = None;
     let mut photos = Vec::new();
+    let mut night_colours = Vec::new();
+    let list = |t: &str| -> Vec<String> {
+        t.split('\u{1f}')
+            .filter(|t| !t.is_empty())
+            .map(String::from)
+            .collect()
+    };
     for (n, line) in text.lines().enumerate().filter(|(_, l)| !l.is_empty()) {
         let f: Vec<&str> = line.split('\t').collect();
         match f.as_slice() {
             ["darkroom", v] => darkroom_open = Some(*v == "1"),
-            ["photo", raw, sidecar, altered, tags, wishes @ ..] if wishes.len() <= 1 => {
-                let list = |t: &str| -> Vec<String> {
-                    t.split('\u{1f}')
-                        .filter(|t| !t.is_empty())
-                        .map(String::from)
-                        .collect()
-                };
-                photos.push(Photo {
+            ["photo", raw, sidecar, altered, tags, wishes @ ..] if wishes.len() <= 1 => photos
+                .push(Photo {
                     raw: PathBuf::from(raw),
                     sidecar: PathBuf::from(sidecar),
                     altered: *altered == "1",
                     tags: list(tags),
                     wishes: wishes.first().map(|w| list(w)).unwrap_or_default(),
-                })
-            }
+                }),
+            ["night colour", raw, tags] => night_colours.push(Photo {
+                raw: PathBuf::from(raw),
+                sidecar: PathBuf::new(),
+                altered: false,
+                tags: list(tags),
+                wishes: Vec::new(),
+            }),
             _ => bail!("hand-over line {}: unexpected {line:?}", n + 1),
         }
     }
     Ok(Handover {
         darkroom_open: darkroom_open.context("hand-over without a darkroom line")?,
         photos,
+        night_colours,
     })
 }
 
@@ -161,7 +172,19 @@ pub fn plan(handover: &Handover, tools: &mut dyn Tools) -> Vec<(PathBuf, Vec<Ste
     let wished = Handover {
         darkroom_open: handover.darkroom_open,
         photos: handover.photos.iter().map(with_wishes).collect(),
+        night_colours: Vec::new(),
     };
+    // the nights of the photos that weren't handed over, for their nights' choices
+    let others: Vec<(Option<i64>, &Vec<String>)> = handover
+        .night_colours
+        .iter()
+        .map(|p| {
+            (
+                tools.capture(p).ok().map(|c| nights::night(c.time)),
+                &p.tags,
+            )
+        })
+        .collect();
     let handover = &wished;
     let captures: Vec<Option<crate::exif::Capture>> = handover
         .photos
@@ -179,7 +202,13 @@ pub fn plan(handover: &Handover, tools: &mut dyn Tools) -> Vec<(PathBuf, Vec<Ste
                 .iter()
                 .zip(&night_of)
                 .filter(|(_, n)| night.is_some() && **n == night)
-                .map(|(p, _)| &p.tags),
+                .map(|(p, _)| &p.tags)
+                .chain(
+                    others
+                        .iter()
+                        .filter(|(n, _)| night.is_some() && *n == night)
+                        .map(|(_, t)| *t),
+                ),
         )
     };
     let mut aurora_originals = Vec::new();
@@ -223,6 +252,7 @@ pub fn plan(handover: &Handover, tools: &mut dyn Tools) -> Vec<(PathBuf, Vec<Ste
             tools,
             &captures,
             &night_of,
+            &choice_of,
             &aurora_originals,
             &mut plan,
         );
@@ -265,6 +295,7 @@ fn compare_colours(
     tools: &mut dyn Tools,
     captures: &[Option<crate::exif::Capture>],
     night_of: &[Option<i64>],
+    choice_of: &dyn Fn(Option<i64>) -> crate::nights::Choice,
     aurora_originals: &[usize],
     plan: &mut [(PathBuf, Vec<Step>)],
 ) {
@@ -281,7 +312,7 @@ fn compare_colours(
             .copied()
             .filter(|&i| night_of[i] == Some(key))
             .collect();
-        let choice = nights::choice(photos.iter().map(|&i| &handover.photos[i].tags));
+        let choice = choice_of(Some(key));
         if choice != nights::Choice::Undecided {
             continue;
         }
@@ -1239,6 +1270,32 @@ mod tests {
         assert!(
             !p.iter()
                 .any(|(_, s)| s.iter().any(|s| matches!(s, Step::Duplicate { .. })))
+        );
+    }
+
+    #[test]
+    fn a_nights_colour_on_a_photo_not_handed_over_still_holds() {
+        use crate::aurora_edit::SkyColour;
+        // "process again" on photo 1: the night's colour sits on photo 2, which stays out
+        let text = format!(
+            "darkroom\t0\n{}\nnight colour\t/n/2.ARW\tphotoflow|class|aurora\x1fphotoflow|night colour|violet\nnight colour\t/n/900.ARW\tphotoflow|night colour|neutral\n",
+            photo("/n/1.ARW", false, &[])
+        );
+        let h = parse_handover(&text).unwrap();
+        assert_eq!(h.night_colours.len(), 2);
+        let mut tools = Night {
+            sidecars: Default::default(),
+            solved: Vec::new(),
+        };
+        let p = plan(&h, &mut tools);
+        assert_eq!(p.len(), 1);
+        let t = step_tags(&p[0].1);
+        assert!(t.contains(&"photoflow|sky|blue-violet"), "{t:?}");
+        assert!(!t.contains(&"photoflow|open|sky colour: neutral or violet?"));
+        assert!(!p[0].1.iter().any(|s| matches!(s, Step::Duplicate { .. })));
+        assert_eq!(
+            tools.solved,
+            vec![(PathBuf::from("/n/1.ARW.xmp"), SkyColour::BlueViolet)]
         );
     }
 
