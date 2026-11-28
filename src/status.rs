@@ -225,7 +225,7 @@ pub fn read(config_dir: &Path, cutoff: Option<(i32, u32, u32)>) -> Result<Vec<Fo
     Ok(summarize(rows, cutoff.map(darktable_time)))
 }
 
-fn is_locked(e: &rusqlite::Error) -> bool {
+pub fn is_locked(e: &rusqlite::Error) -> bool {
     matches!(
         e.sqlite_error_code(),
         Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)

@@ -1667,3 +1667,31 @@ only within trips (does the signal pick the right photos of one trip, whatever t
 
 **Outcome:** US-11 is de-scoped (owner): no proposal; a gradient is quick to add by hand, and the
 new looks compress bright skies already.
+
+### 2026-11-28 — Manual test of the to-do panel: the tool's re-edits were taken as manual edits
+
+In the owner's darktable, every re-edit from the panel (sigmoid, dehaze, sky colour) left the
+photo "edited by hand". The owner's library and sidecars of the test folder show why:
+
+- **darktable adds its own modules late.** The sidecar written at import holds only the
+  history darktable applies itself on import (here: none). The first time a photo is opened in
+  the darkroom, darktable puts the modules it always applies (rawprepare, demosaic, colorin,
+  colorout, gamma, white balance, highlights, flip) at the start of the history and renumbers
+  it. The one test photo never opened (`_DSC8205`) still matched its fingerprint; all others
+  didn't. The scenarios missed it: their stand-in edit came from a photo already opened in the
+  darkroom. These modules are now left out of the fingerprint while they come before every
+  other step; a change by hand is a later history entry and still counts.
+- **Masks keep their old entry number.** darktable doesn't renumber `masks_history` when it
+  inserts the modules: the aurora land mask still names entry 2, now the gamma module (in
+  library.db as well). darktable still applies it (the latest entry with masks). The
+  fingerprint now takes the masks of the whole history, not per entry.
+- **Blend version 13 in the aurora and night templates.** darktable stores these entries as
+  version 14 with the same bytes; the templates now say 14.
+
+**Lens correction.** With the camera's embedded correction data (darktable's default for the
+Sony E lenses), darktable doesn't use the lens module's camera, lens, focal length, aperture,
+distance or scale: a render of `_DSC6560` (16-50 mm) with these fields cleared is identical to
+the pixel to darktable's own setting, and differs clearly from no correction (mean 6.0, max 207
+levels). One fixed setting therefore serves every lens that reports itself; the manual Samyang
+12 mm (lens "----") gets the owner's preset "12mm, f/2.0".
+

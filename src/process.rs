@@ -75,6 +75,10 @@ pub trait Tools {
     /// Day, night, aurora or a question (EXIF, and the aurora check for night photos).
     fn classify(&mut self, p: &Photo) -> Result<Class>;
     fn sidecar_text(&mut self, p: &Photo) -> Result<String>;
+    /// The tool's earlier edit lacks a step every edit has now (the lens correction, US-3).
+    fn outdated(&mut self, _history: &sidecar::History) -> bool {
+        false
+    }
     /// Solves the day edit's exposure by rendering (US-9).
     fn day_edit(&mut self, p: &Photo, sidecar: &str, wanted: Wanted) -> Result<day_edit::Solved>;
     /// Share of the frame with clipped raw highlights (US-9).
@@ -318,7 +322,7 @@ fn decide(
     // the sidecar is read only when its history matters; while the darkroom is open it may be
     // stale (journal 2026-11-24)
     let history = if darkroom_open || !p.altered {
-        sidecar::History { steps: Vec::new() }
+        sidecar::History::default()
     } else {
         sidecar::parse(&tools.sidecar_text(p)?)?
     };
@@ -354,7 +358,10 @@ fn decide(
         return Ok(Some(steps));
     }
     let wanted = Wanted::from(switches);
-    if state == EditState::OwnEdit && day_edit::current(&history) == Some(wanted) {
+    if state == EditState::OwnEdit
+        && day_edit::current(&history) == Some(wanted)
+        && !tools.outdated(&history)
+    {
         // the edit stays; a look tag that confirms it answers the snow question
         let snow = format!("{OPEN_TAG}{SNOW_CHECK_LOOK}");
         if switches.look.is_some() && p.tags.contains(&snow) {
@@ -398,7 +405,7 @@ fn decide_night(
         .steps
         .iter()
         .any(|s| s.operation == "toneequal" && s.multi_name == "photoflow star punch");
-    if *state == EditState::OwnEdit && own_night {
+    if *state == EditState::OwnEdit && own_night && !tools.outdated(history) {
         return Ok(None);
     }
     if let Some(why) = tools.edits_blocked()? {
@@ -449,7 +456,7 @@ fn decide_aurora(
     if decided {
         night_tags.push(Step::Untag(nights::COMPARED_TAG.to_string()));
     }
-    if *state == EditState::OwnEdit && p.tags.contains(&sky) {
+    if *state == EditState::OwnEdit && p.tags.contains(&sky) && !tools.outdated(history) {
         // the edit stays; only the night's question may change
         let mut steps = night_tags;
         if decided {
@@ -629,9 +636,20 @@ impl Tools for RealTools<'_> {
         })
     }
 
+    /// The sidecar with the lens correction (US-3): darktable's own from the camera's
+    /// correction data for a lens that reports itself, else the owner's lens preset.
     fn sidecar_text(&mut self, p: &Photo) -> Result<String> {
-        std::fs::read_to_string(&p.sidecar)
-            .with_context(|| format!("cannot read {}", p.sidecar.display()))
+        let text = std::fs::read_to_string(&p.sidecar)
+            .with_context(|| format!("cannot read {}", p.sidecar.display()))?;
+        let lens = match crate::lens::lens_model(&p.raw)? {
+            Some(_) => crate::lens::embedded()?,
+            None => crate::lens::preset(&self.cfg.darktable_config_dir()?, crate::lens::PRESET)?,
+        };
+        crate::lens::with_lens(&text, &lens)
+    }
+
+    fn outdated(&mut self, history: &sidecar::History) -> bool {
+        !crate::lens::corrected(history)
     }
 
     fn day_edit(&mut self, p: &Photo, sidecar: &str, wanted: Wanted) -> Result<day_edit::Solved> {

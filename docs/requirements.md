@@ -131,7 +131,11 @@ there are two looks, chosen per photo: sigmoid "ACES 100-nit like" with colour b
 "vibrant colors", and AgX "punchy" (exposure matched on the midtones). A rule proposes the look,
 the owner can switch it, and the owner's choices are kept as data to improve the rule. The
 aurora base is US-18. The per-photo exposure rules (US-9, US-10) are re-fitted to
-the new looks.
+the new looks. Every edit corrects the lens:
+[us-03-modern-base-pipeline.feature](../features/us-03-modern-base-pipeline.feature).
+
+**Notes:** The lens correction was missing from the first list of base steps (owner,
+2026-11-28).
 
 ### US-4 — Haze and clarity
 

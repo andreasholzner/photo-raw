@@ -363,6 +363,7 @@ fn change(h: &mut Hist, change: Change) {
             e.enabled = false;
             h.push(e);
         }
+        Change::Nothing => {}
         Change::Mask => {
             let mut e = Entry::new("bilat", &[9, 10, 11, 12]);
             e.blend = vec![1; 8];
@@ -487,6 +488,10 @@ impl Driver for Sim {
 
     fn darktable_config(&self) -> Result<PathBuf> {
         anyhow::bail!("darktable's library isn't simulated")
+    }
+
+    fn darktable_lens(&mut self) -> Result<String> {
+        anyhow::bail!("not simulated: darktable's lens correction")
     }
 
     fn installed(&mut self, what: &str) -> Result<String> {

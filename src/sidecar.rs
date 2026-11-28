@@ -18,9 +18,23 @@ pub struct Step {
     pub params: Vec<u8>,
     pub blendop_version: u32,
     pub blendop_params: Vec<u8>,
-    /// Drawn or parametric shapes stored with this step's history entry.
-    masks: Vec<Mask>,
+    /// A module darktable adds by itself, still where darktable put it: before every other
+    /// step. Not part of the fingerprint.
+    pub by_darktable: bool,
 }
+
+/// Modules darktable puts at the start of a raw's history by itself when the photo is first
+/// opened in the darkroom; the sidecar written at import doesn't have them yet.
+const DARKTABLE_ADDS: &[&str] = &[
+    "rawprepare",
+    "demosaic",
+    "colorin",
+    "colorout",
+    "gamma",
+    "temperature",
+    "highlights",
+    "flip",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Mask {
@@ -33,9 +47,12 @@ struct Mask {
 }
 
 /// The active history of a sidecar, in pipeline-independent order (by module and instance).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct History {
     pub steps: Vec<Step>,
+    /// The drawn and parametric shapes of the active history. Not tied to their history
+    /// entries: darktable doesn't renumber them when it puts its own modules first.
+    masks: Vec<Mask>,
 }
 
 pub fn read(path: &Path) -> Result<History> {
@@ -103,20 +120,21 @@ pub fn parse(text: &str) -> Result<History> {
             .unwrap_or_default()
     };
 
-    let mut masks: Vec<(u32, Mask)> = Vec::new();
+    let mut masks: Vec<Mask> = Vec::new();
     for m in items("masks_history") {
-        masks.push((
-            num(m, "mask_num")?,
-            Mask {
-                id: attr(m, "mask_id"),
-                kind: attr(m, "mask_type"),
-                version: attr(m, "mask_version"),
-                points: decode(&attr(m, "mask_points"))?,
-                nb: attr(m, "mask_nb"),
-                src: decode(&attr(m, "mask_src"))?,
-            },
-        ));
+        if num(m, "mask_num")? as usize >= end {
+            continue;
+        }
+        masks.push(Mask {
+            id: attr(m, "mask_id"),
+            kind: attr(m, "mask_type"),
+            version: attr(m, "mask_version"),
+            points: decode(&attr(m, "mask_points"))?,
+            nb: attr(m, "mask_nb"),
+            src: decode(&attr(m, "mask_src"))?,
+        });
     }
+    masks.sort();
 
     // Last entry per module instance below history_end wins.
     let mut last: Vec<(String, u32, roxmltree::Node)> = Vec::new();
@@ -125,18 +143,17 @@ pub fn parse(text: &str) -> Result<History> {
         last.retain(|(o, p, _)| (o, p) != (&key.0, &key.1));
         last.push((key.0, key.1, li));
     }
+    // darktable's own modules count as long as they come before every other step: a change
+    // made later by hand is a later history entry
+    let leading = last
+        .iter()
+        .position(|(o, _, _)| !DARKTABLE_ADDS.contains(&o.as_str()))
+        .unwrap_or(last.len());
     let mut steps = Vec::new();
-    for (operation, multi_priority, li) in last {
+    for (i, (operation, multi_priority, li)) in last.into_iter().enumerate() {
         if attr(li, "enabled") != "1" {
             continue;
         }
-        let n = num(li, "num")?;
-        let mut own: Vec<Mask> = masks
-            .iter()
-            .filter(|(k, _)| *k == n)
-            .map(|(_, m)| m.clone())
-            .collect();
-        own.sort();
         steps.push(Step {
             operation,
             multi_priority,
@@ -145,16 +162,17 @@ pub fn parse(text: &str) -> Result<History> {
             params: decode(&attr(li, "params"))?,
             blendop_version: num(li, "blendop_version")?,
             blendop_params: decode(&attr(li, "blendop_params"))?,
-            masks: own,
+            by_darktable: i < leading,
         });
     }
     steps.sort_by(|a, b| (&a.operation, a.multi_priority).cmp(&(&b.operation, b.multi_priority)));
-    Ok(History { steps })
+    Ok(History { steps, masks })
 }
 
 impl History {
     /// A stable fingerprint of what the history does: independent of how darktable encodes,
-    /// numbers or orders the entries, and of undone or superseded entries. Sixteen hex digits.
+    /// numbers or orders the entries, of undone or superseded entries, and of the modules
+    /// darktable adds by itself before the other steps. Sixteen hex digits.
     pub fn fingerprint(&self) -> String {
         // FNV-1a, 64 bit: stable across Rust versions, unlike std's hasher.
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -165,7 +183,7 @@ impl History {
                 h = h.wrapping_mul(0x0000_0100_0000_01b3);
             }
         };
-        for s in &self.steps {
+        for s in self.steps.iter().filter(|s| !s.by_darktable) {
             feed(s.operation.as_bytes());
             feed(&s.multi_priority.to_le_bytes());
             feed(s.multi_name.as_bytes());
@@ -173,17 +191,17 @@ impl History {
             feed(&s.params);
             feed(&s.blendop_version.to_le_bytes());
             feed(&s.blendop_params);
-            for m in &s.masks {
-                for f in [
-                    m.id.as_bytes(),
-                    m.kind.as_bytes(),
-                    m.version.as_bytes(),
-                    &m.points,
-                ] {
-                    feed(f);
-                }
-                feed(m.nb.as_bytes());
-                feed(&m.src);
+        }
+        for m in &self.masks {
+            for f in [
+                m.id.as_bytes(),
+                m.kind.as_bytes(),
+                m.version.as_bytes(),
+                &m.points,
+                m.nb.as_bytes(),
+                &m.src,
+            ] {
+                feed(f);
             }
         }
         format!("{h:016x}")
@@ -287,6 +305,61 @@ mod tests {
         assert_ne!(fa, parse(&b).unwrap().fingerprint());
         assert_ne!(fa, parse(&c).unwrap().fingerprint());
         assert_eq!(fa.len(), 16);
+    }
+
+    #[test]
+    fn darktables_own_modules_before_the_others_are_not_part_of_the_fingerprint() {
+        let tool = xmp(1, &entry(0, "exposure", 1, "0102"));
+        // darktable put its modules first when the photo was opened in the darkroom
+        let opened = xmp(
+            3,
+            &[
+                entry(0, "rawprepare", 1, "01"),
+                entry(1, "temperature", 1, "02"),
+                entry(2, "exposure", 1, "0102"),
+            ]
+            .concat(),
+        );
+        // a white balance changed by hand comes after the tool's steps
+        let changed = xmp(
+            4,
+            &[
+                entry(0, "rawprepare", 1, "01"),
+                entry(1, "temperature", 1, "02"),
+                entry(2, "exposure", 1, "0102"),
+                entry(3, "temperature", 1, "03"),
+            ]
+            .concat(),
+        );
+        let fp = |x: &str| parse(x).unwrap().fingerprint();
+        assert_eq!(fp(&tool), fp(&opened));
+        assert_ne!(fp(&tool), fp(&changed));
+    }
+
+    #[test]
+    fn masks_count_whatever_history_entry_they_name() {
+        let with_mask = |mask_num: u32, entries: &str, end: u32| {
+            xmp(end, entries).replace(
+                "</darktable:history>",
+                &format!(
+                    r#"</darktable:history><darktable:masks_history><rdf:Seq><rdf:li darktable:mask_num="{mask_num}" darktable:mask_id="7" darktable:mask_type="2" darktable:mask_version="6" darktable:mask_points="0a0b" darktable:mask_nb="1" darktable:mask_src="00"/></rdf:Seq></darktable:masks_history>"#
+                ),
+            )
+        };
+        let tool = with_mask(0, &entry(0, "mask_manager", 1, "00"), 1);
+        // darktable renumbered the history, not the masks
+        let opened = with_mask(
+            0,
+            &[
+                entry(0, "rawprepare", 1, "01"),
+                entry(1, "mask_manager", 1, "00"),
+            ]
+            .concat(),
+            2,
+        );
+        let fp = |x: &str| parse(x).unwrap().fingerprint();
+        assert_eq!(fp(&tool), fp(&opened));
+        assert_ne!(fp(&tool), fp(&xmp(1, &entry(0, "mask_manager", 1, "00"))));
     }
 
     /// Reads every sidecar below a folder: `PHOTOFLOW_TEST_PHOTOS=<root> cargo test -- --ignored`.

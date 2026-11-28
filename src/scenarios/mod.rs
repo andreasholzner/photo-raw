@@ -24,6 +24,10 @@ use std::sync::{Arc, Mutex};
 /// The feature files, by file name.
 pub const FEATURES: &[(&str, &str)] = &[
     (
+        "us-03-modern-base-pipeline.feature",
+        include_str!("../../features/us-03-modern-base-pipeline.feature"),
+    ),
+    (
         "us-07-classify-day-night-and-aurora.feature",
         include_str!("../../features/us-07-classify-day-night-and-aurora.feature"),
     ),
@@ -76,6 +80,8 @@ pub enum Change {
     ModuleOn,
     ModuleOff,
     Mask,
+    /// Only opening the photo, no change.
+    Nothing,
 }
 
 /// What the US-8 steps do with darktable; one photo under test per scenario.
@@ -136,6 +142,9 @@ pub trait Driver: Send {
     /// A freshly imported copy of a photo of the reference set.
     fn unedited_from(&mut self, file: &str, year: u16) -> Result<()>;
     fn current_photo(&self) -> Result<PathBuf>;
+    /// The sidecar of a fresh copy of the photo under test after switching the lens correction
+    /// on in the darkroom: what darktable sets for its lens by itself.
+    fn darktable_lens(&mut self) -> Result<String>;
     fn tag(&mut self, tag: &str) -> Result<()>;
     /// Detaches every tag starting with `prefix`.
     fn untag(&mut self, prefix: &str) -> Result<()>;
@@ -1227,6 +1236,12 @@ fn unedited_night(w: &mut ScenarioWorld) {
     day_photo(w, Some(("_DSC0906.ARW", 2018)));
 }
 
+#[given("a night photo the tool has edited")]
+fn night_edited(w: &mut ScenarioWorld) {
+    unedited_night(w);
+    start_tool(w);
+}
+
 #[then("its edit has the night look")]
 fn night_look(w: &mut ScenarioWorld) {
     let h = edit(w);
@@ -1647,6 +1662,7 @@ fn change_in_darkroom(w: &mut ScenarioWorld, what: String) {
         "switch a module on" => Change::ModuleOn,
         "switch a module off" => Change::ModuleOff,
         "draw a mask on a module" => Change::Mask,
+        "only look at it" => Change::Nothing,
         other => panic!("unknown change: {other}"),
     };
     w.with(&what, |d| d.change_in_darkroom(change));
@@ -1820,6 +1836,28 @@ fn steps_two_and_one(w: &mut ScenarioWorld, a: String, b: String) {
     let f = w.folder.clone();
     tag_photos(w, &f[..2], &open_tag(&a));
     tag_photos(w, &f[2..], &open_tag(&b));
+}
+
+#[given(expr = "the open step {string} lists two of them and the third is a comparison duplicate")]
+fn step_two_and_comparison(w: &mut ScenarioWorld, a: String) {
+    let f = w.folder.clone();
+    tag_photos(w, &f[..2], &open_tag(&a));
+    let dup = format!("{}blue-violet", crate::nights::COMPARISON_TAG);
+    tag_photos(w, &f[2..], &dup);
+}
+
+#[then("darktable shows all three photos of the folder")]
+fn shows_three(w: &mut ScenarioWorld) {
+    let mut want = w.folder.clone();
+    want.sort();
+    let mut shown: Vec<PathBuf> = w
+        .with("read the collection", |d| d.todo("collection", ""))
+        .split('\u{1f}')
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    shown.sort();
+    assert_eq!(shown, want, "shown");
 }
 
 #[given(expr = "the open step {string} lists all three")]
@@ -2403,4 +2441,42 @@ fn styles_kept(w: &mut ScenarioWorld) {
     for name in before.split('\u{1f}').filter(|n| !n.is_empty()) {
         assert!(now.contains(name), "the style {name} is gone");
     }
+}
+
+// lens correction in every edit (US-3)
+
+fn lens_step(h: &crate::sidecar::History) -> Option<&crate::sidecar::Step> {
+    h.steps.iter().find(|s| s.operation == "lens")
+}
+
+#[then("its edit corrects the lens as darktable does when I switch the correction on")]
+fn edit_has_darktable_lens(w: &mut ScenarioWorld) {
+    let ours = edit(w);
+    let text = w.with("darktable's lens correction", |d| d.darktable_lens());
+    let theirs = crate::sidecar::parse(&text).expect("the sidecar");
+    let theirs = lens_step(&theirs).expect("darktable's lens correction");
+    let ours = lens_step(&ours).unwrap_or_else(|| {
+        let ops: Vec<_> = ours.steps.iter().map(|s| s.operation.as_str()).collect();
+        panic!("no lens correction in the edit: {ops:?}")
+    });
+    assert_eq!(ours.modversion, theirs.modversion);
+    // the method, corrections, mode, geometry and fine-tuning; the camera, lens, focal length,
+    // aperture, distance and scale aren't used with the camera's correction data
+    let used = |p: &[u8]| [p[0..12].to_vec(), p[32..36].to_vec(), p[292..].to_vec()].concat();
+    assert_eq!(used(&ours.params), used(&theirs.params));
+}
+
+#[then(expr = "its edit corrects the lens with my preset {string}")]
+fn edit_has_lens_preset(w: &mut ScenarioWorld, name: String) {
+    let ours = edit(w);
+    let ours = lens_step(&ours).unwrap_or_else(|| {
+        let ops: Vec<_> = ours.steps.iter().map(|s| s.operation.as_str()).collect();
+        panic!("no lens correction in the edit: {ops:?}")
+    });
+    let dir = w.with("darktable's configuration", |d| d.darktable_config());
+    let preset = crate::lens::preset(&dir, &name).unwrap_or_else(|e| panic!("{e:#}"));
+    assert_eq!(
+        ours.params,
+        crate::sidecar::decode(preset.get("params")).unwrap()
+    );
 }

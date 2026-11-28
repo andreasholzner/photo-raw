@@ -411,18 +411,29 @@ function M.open_steps()
   return out
 end
 
-local function filter(rules_tag)
-  local rule = dt.gui.libs.collect.new_rule()
-  rule.mode = "DT_LIB_COLLECT_MODE_AND"; rule.item = "DT_COLLECTION_PROP_FILMROLL"
-  rule.data = M.folder.path
-  local rules = { rule }
-  if rules_tag then
-    local t = dt.gui.libs.collect.new_rule()
-    t.mode = "DT_LIB_COLLECT_MODE_AND"; t.item = "DT_COLLECTION_PROP_TAG"; t.data = rules_tag
-    rules[2] = t
+--- Shows the folder's photos, or only those with one of `tags` (darktable's tag patterns).
+local function filter(tags)
+  local rules = {}
+  local function add(mode, item, data)
+    local r = dt.gui.libs.collect.new_rule()
+    r.mode = mode; r.item = item; r.data = data
+    rules[#rules + 1] = r
+  end
+  -- darktable joins the rules without parentheses, so AND binds before OR:
+  -- film roll AND tag OR film roll AND tag …
+  local roll = M.folder.path
+  if not tags or #tags == 0 then
+    add("DT_LIB_COLLECT_MODE_AND", "DT_COLLECTION_PROP_FILMROLL", roll)
+  end
+  for i, t in ipairs(tags or {}) do
+    add(i == 1 and "DT_LIB_COLLECT_MODE_AND" or "DT_LIB_COLLECT_MODE_OR", "DT_COLLECTION_PROP_FILMROLL", roll)
+    add("DT_LIB_COLLECT_MODE_AND", "DT_COLLECTION_PROP_TAG", t)
   end
   dt.gui.libs.collect.filter(rules)
 end
+
+-- steps whose photos are shown together with the comparison duplicates (US-10)
+local WITH_COMPARISONS = { ["sky colour: neutral or violet?"] = true }
 
 --- Shows only the photos of the open step `name` and selects them; returns them.
 function M.choose_step(name)
@@ -430,7 +441,9 @@ function M.choose_step(name)
   local images = {}
   for _, s in ipairs(M.open_steps()) do if s.name == name then images = s.images end end
   M.chosen = name
-  filter(OPEN .. name)
+  local tags = { OPEN .. name }
+  if WITH_COMPARISONS[name] then tags[2] = "photoflow|comparison|%" end
+  filter(tags)
   dt.control.sleep(500)
   dt.gui.selection(images)
   if M.refresh then M.refresh() end

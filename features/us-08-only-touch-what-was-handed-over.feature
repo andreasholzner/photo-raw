@@ -58,6 +58,23 @@ Feature: US-8 — Only touch what was handed over
       Then the tool may edit it
 
   @darktable-app
+  Rule: Looking at the tool's edit in the darkroom leaves it the tool's own
+    The first time a photo is opened in the darkroom, darktable puts the modules it applies by
+    itself (raw black and white point, demosaic, white balance, …) at the start of its history.
+
+    Scenario Outline: The tool's <kind> edit after a look in the darkroom
+      Given <photo>
+      When I only look at it in the darkroom
+      And I leave the darkroom
+      Then the tool may edit it
+
+      Examples:
+        | kind   | photo                                                   |
+        | day    | a day photo the tool has edited                         |
+        | aurora | an aurora photo the tool has edited in a "violet" night |
+        | night  | a night photo the tool has edited                       |
+
+  @darktable-app
   Rule: The tool's edit keeps what I set on the photo
     darktable reads the whole edit the tool hands over, not only its history.
 

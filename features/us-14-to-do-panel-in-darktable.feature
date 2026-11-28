@@ -85,6 +85,12 @@ Feature: US-14 — To-do panel in darktable
       Then that photo carries the tag "photoflow|night colour|violet"
       And the tool has been started on all three photos
 
+    Scenario: The comparison duplicates are shown with the night's photos
+      Given a folder of three photos
+      And the open step "sky colour: neutral or violet?" lists two of them and the third is a comparison duplicate
+      When I choose "sky colour: neutral or violet?" in the to-do panel
+      Then darktable shows all three photos of the folder
+
   @darktable-app
   Rule: For the selected photos, buttons switch the day look and dehaze and start the tool again
     The buttons set the same tags I can set by hand (US-9) and replace the opposite one.

@@ -13,6 +13,7 @@ pub mod exif;
 pub mod history_edit;
 pub mod horizon;
 pub mod image_diff;
+pub mod lens;
 pub mod locate;
 pub mod look_edit;
 pub mod night_edit;

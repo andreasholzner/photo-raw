@@ -442,6 +442,7 @@ impl Driver for App {
             Change::ModuleOn => self.action("iop/vignette", "enable", "on", 1.0),
             Change::ModuleOff => self.action("iop/exposure", "enable", "off", 1.0),
             Change::Mask => bail!("drawing a mask can't be scripted (a @manual check)"),
+            Change::Nothing => Ok(()),
         }
     }
 
@@ -736,6 +737,17 @@ impl Driver for App {
 
     fn current_photo(&self) -> Result<PathBuf> {
         self.current()
+    }
+
+    fn darktable_lens(&mut self) -> Result<String> {
+        let current = self.current()?;
+        let photo = self.import_copy(&current)?;
+        self.darkroom(&photo)?;
+        self.action("iop/lens", "enable", "on", 1.0)?;
+        let before = std::fs::read_to_string(sidecar_of(&photo)).ok();
+        self.lighttable()?;
+        self.wait_for_sidecar(&photo, &before, 60);
+        Ok(std::fs::read_to_string(sidecar_of(&photo))?)
     }
 
     fn tag(&mut self, tag: &str) -> Result<()> {
