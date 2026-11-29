@@ -78,6 +78,8 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-23](#us-23--horizon-line-per-photo)                         | ✅     | Horizon line per photo                         | [Automatic editing](#automatic-editing)         |
 | [US-24](#us-24--noise-aware-aurora-brightness)                  | ⏳     | Noise-aware aurora brightness                  | [Automatic editing](#automatic-editing)         |
 | [US-25](#us-25--status-in-the-terminal)                         | ✅     | Status in the terminal                         | [darktable integration](#darktable-integration) |
+| [US-26](#us-26--override-the-classification)                    | 📋     | Override the classification                    | [Automatic editing](#automatic-editing)         |
+| [US-27](#us-27--investigate-possible-dedicated-snow-look)       | ⏳     | Investigate possible dedicated snow look       | [Automatic editing](#automatic-editing)         |
 
 ### Maintaining this file
 
@@ -336,6 +338,30 @@ by themselves, so I don't have to correct them one by one.
 them with the exposure slider or the luma denoise strength. US-18 found that the measured sky noise
 matches what the owner perceives as noisy; an experiment would find the noise level above which
 the darker target or a stronger luma denoise is better.
+
+### US-26 — Override the classification
+
+**Planned 📋** — As the owner, I want to set a photo's class myself when the tool sorted it
+wrongly, so I still get the matching edit as a starting point for my own.
+
+**Notes:** One choice per photo for selected photos: day, night or aurora. Set with buttons in
+the to-do panel (US-14) and stored as a tag, like the other choices. The owner's class always wins
+over the exposure and the aurora check, and skips the measurement it replaces. Changing the class
+of a photo the tool has edited replaces the tool's edit; a photo edited by hand stays as it is
+(US-8). The answer to "day or night?" becomes one of these choices, so there is only one way to set
+a class; its existing tags still count. Removing the choice returns the photo to automatic sorting.
+Panoramas stay out: a set, not a class of one photo (US-12). Example: a diffuse aurora over almost
+the whole sky, which the aurora check (US-7) deliberately sorts as night.
+
+### US-27 — Investigate possible dedicated snow look
+
+**Backlog ⏳** — As the owner, I want to know whether snow scenes need a look of their own, so
+they get it without the "snow: check look" question.
+
+**Notes:** Today a snow scene (US-9) gets the normal day edit and the open step "snow: check
+look"; the owner answers it with a look tag. An experiment would compare the owner's choices and
+candidate looks or targets on snow photos. A class override for snow was left out of US-26 until
+this is known.
 
 ## Panoramas
 
