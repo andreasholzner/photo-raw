@@ -78,7 +78,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-23](#us-23--horizon-line-per-photo)                         | ✅     | Horizon line per photo                         | [Automatic editing](#automatic-editing)         |
 | [US-24](#us-24--noise-aware-aurora-brightness)                  | ⏳     | Noise-aware aurora brightness                  | [Automatic editing](#automatic-editing)         |
 | [US-25](#us-25--status-in-the-terminal)                         | ✅     | Status in the terminal                         | [darktable integration](#darktable-integration) |
-| [US-26](#us-26--override-the-classification)                    | 🚧     | Override the classification                    | [Automatic editing](#automatic-editing)         |
+| [US-26](#us-26--override-the-classification)                    | ✅     | Override the classification                    | [Automatic editing](#automatic-editing)         |
 | [US-27](#us-27--investigate-possible-dedicated-snow-look)       | ⏳     | Investigate possible dedicated snow look       | [Automatic editing](#automatic-editing)         |
 | [US-28](#us-28--progress-while-processing-and-stitching)        | 📋     | Progress while processing and stitching        | [darktable integration](#darktable-integration) |
 
@@ -342,7 +342,7 @@ the darker target or a stronger luma denoise is better.
 
 ### US-26 — Override the classification
 
-**In progress 🚧** — As the owner, I want to set a photo's class myself when the tool sorted it
+**Done ✅** — As the owner, I want to set a photo's class myself when the tool sorted it
 wrongly, so I still get the matching edit as a starting point for my own.
 
 **Acceptance criteria:** [us-26-override-the-classification.feature](../features/us-26-override-the-classification.feature).
