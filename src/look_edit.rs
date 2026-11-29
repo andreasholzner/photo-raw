@@ -43,6 +43,26 @@ pub fn set_floats(e: &mut Entry, at: usize, values: &[f32]) -> Result<()> {
     Ok(())
 }
 
+/// The white balance's "user defined" mode (darktable 5.6.1, version 4 of its parameters).
+const WB_USER_DEFINED: i32 = 2;
+
+/// Puts a white balance with the tool's own coefficients in mode "user defined". The import's
+/// mode "as shot to reference" expects the camera's as-shot coefficients and corrects them to
+/// D65 later in the pipe; with other coefficients darktable switches it to "user defined" as
+/// soon as the module shows in the darkroom, which drops that correction and shifts the colours.
+fn user_defined(e: &mut Entry) -> Result<()> {
+    let mut p = sidecar::decode(e.get("params"))?;
+    ensure!(
+        matches!(e.get("modversion"), "3" | "4") && p.len() >= 16,
+        "unexpected white balance parameters"
+    );
+    p.truncate(16);
+    p.extend_from_slice(&WB_USER_DEFINED.to_le_bytes());
+    e.set("params", sidecar::encode(&p));
+    e.set("modversion", "4".into());
+    Ok(())
+}
+
 impl Look {
     /// The template's entry for `op` (with this instance name, if given).
     pub fn template(&self, op: &str, name: &str) -> Result<Entry> {
@@ -103,6 +123,7 @@ impl Look {
             None => self.template("temperature", "")?,
         };
         set_floats(&mut temperature, 0, &[wb.0 as f32, 1.0, wb.1 as f32])?;
+        user_defined(&mut temperature)?;
         add.push(temperature);
         let mut exposure = match main("exposure") {
             Some(e) => e,

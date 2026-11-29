@@ -514,6 +514,21 @@ mod tests {
     }
 
     #[test]
+    fn the_white_balance_is_user_defined() {
+        // the import's "as shot to reference" would make darktable switch it later on its own
+        let x = build(IMPORT, &params(true, 0.7)).unwrap();
+        let p = parse(&x).unwrap();
+        let wb = active(&p.entries)
+            .into_iter()
+            .find(|e| e.get("operation") == "temperature")
+            .unwrap();
+        assert_eq!(wb.get("modversion"), "4");
+        let bytes = crate::sidecar::decode(wb.get("params")).unwrap();
+        assert_eq!(bytes.len(), 20);
+        assert_eq!(&bytes[16..], &2i32.to_le_bytes());
+    }
+
+    #[test]
     fn without_land_only_the_sky_mask() {
         let x = build(IMPORT, &params(false, 1.0)).unwrap();
         let n = names(&x);
