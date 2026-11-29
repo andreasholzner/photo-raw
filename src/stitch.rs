@@ -13,6 +13,7 @@
 
 use crate::panorama::SET_TAG;
 use crate::process::{CLASS_TAG, OPEN_TAG, Photo, Step};
+use crate::progress;
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -80,7 +81,29 @@ pub trait StitchTools {
     /// Renders `sources` in `look` and stitches them into `target`, which mustn't exist yet.
     /// Returns the folder of the rendered parts, for deleting once darktable has the panorama;
     /// on failure nothing is left behind. A set hugin can't align fails with [`NotAligned`].
-    fn stitch(&mut self, sources: &[Photo], look: Look, target: &Path) -> Result<PathBuf>;
+    /// Calls `step` with each step reached, of [`steps`] (US-28).
+    fn stitch(
+        &mut self,
+        sources: &[Photo],
+        look: Look,
+        target: &Path,
+        step: &mut dyn FnMut(usize),
+    ) -> Result<PathBuf>;
+}
+
+/// The progress steps of stitching `parts` photos (US-28): the parts' edit, each part, aligning
+/// and stitching.
+pub fn steps(parts: usize) -> usize {
+    parts + 3
+}
+
+/// A set to stitch.
+struct Job {
+    first: String,
+    name: String,
+    sources: Vec<Photo>,
+    look: Look,
+    target: PathBuf,
 }
 
 fn stem(p: &Path) -> String {
@@ -95,8 +118,12 @@ fn is_panorama(p: &Photo) -> bool {
 
 /// The plan for the handed-over photos: each set among them is stitched in the look a wish
 /// `photoflow|panorama look|…` asks for (the day look without one), unless the set already has a
-/// panorama in that look.
-pub fn plan(photos: &[Photo], tools: &mut dyn StitchTools) -> Vec<(PathBuf, Vec<Step>)> {
+/// panorama in that look. `report` gets the progress (done, total), each set an equal share.
+pub fn plan(
+    photos: &[Photo],
+    tools: &mut dyn StitchTools,
+    report: &mut dyn FnMut(usize, usize),
+) -> Vec<(PathBuf, Vec<Step>)> {
     let mut sets: BTreeMap<String, Vec<&Photo>> = BTreeMap::new();
     for p in photos {
         if let Some(name) = p.tags.iter().find_map(|t| t.strip_prefix(SET_TAG)) {
@@ -104,6 +131,7 @@ pub fn plan(photos: &[Photo], tools: &mut dyn StitchTools) -> Vec<(PathBuf, Vec<
         }
     }
     let mut out = Vec::new();
+    let mut jobs = Vec::new();
     for (first, members) in sets {
         let panoramas: Vec<&Photo> = members.iter().copied().filter(|p| is_panorama(p)).collect();
         let mut sources: Vec<Photo> = members
@@ -129,30 +157,45 @@ pub fn plan(photos: &[Photo], tools: &mut dyn StitchTools) -> Vec<(PathBuf, Vec<
         } else {
             dir.join(format!("{name} ({}).tif", look.label()))
         };
-        let open = |step: &str| -> Vec<(PathBuf, Vec<Step>)> {
-            sources
-                .iter()
-                .map(|s| {
-                    (
-                        s.sidecar.clone(),
-                        vec![Step::Tag(format!("{OPEN_TAG}{step}"))],
-                    )
-                })
-                .collect()
-        };
         if target.exists() {
-            out.extend(open(NAME_TAKEN));
+            out.extend(open(&sources, NAME_TAKEN));
             continue;
         }
-        let parts = match tools.stitch(&sources, look, &target) {
+        jobs.push(Job {
+            first,
+            name,
+            sources,
+            look,
+            target,
+        });
+    }
+    let sets = jobs.len();
+    for (
+        j,
+        Job {
+            first,
+            name,
+            sources,
+            look,
+            target,
+        },
+    ) in jobs.into_iter().enumerate()
+    {
+        let total = steps(sources.len());
+        report(progress::stitch_done(j, sets, 0, total), progress::SCALE);
+        let mut step = |s: usize| report(progress::stitch_done(j, sets, s, total), progress::SCALE);
+        let parts = match tools.stitch(&sources, look, &target, &mut step) {
             Ok(dir) => dir,
             Err(e) => {
                 eprintln!("{name}: {e:#}");
-                out.extend(open(if e.downcast_ref::<NotAligned>().is_some() {
-                    NOT_ALIGNED
-                } else {
-                    FAILED
-                }));
+                out.extend(open(
+                    &sources,
+                    if e.downcast_ref::<NotAligned>().is_some() {
+                        NOT_ALIGNED
+                    } else {
+                        FAILED
+                    },
+                ));
                 continue;
             }
         };
@@ -177,7 +220,21 @@ pub fn plan(photos: &[Photo], tools: &mut dyn StitchTools) -> Vec<(PathBuf, Vec<
         // last, once darktable has the panorama
         out.push((sources[0].sidecar.clone(), vec![Step::Cleanup(parts)]));
     }
+    report(progress::SCALE, progress::SCALE);
     out
+}
+
+/// The open step `step` for the photos of a set.
+fn open(sources: &[Photo], step: &str) -> Vec<(PathBuf, Vec<Step>)> {
+    sources
+        .iter()
+        .map(|s| {
+            (
+                s.sidecar.clone(),
+                vec![Step::Tag(format!("{OPEN_TAG}{step}"))],
+            )
+        })
+        .collect()
 }
 
 /// `photoflow stitch <hand-over> <plan>`.
@@ -185,7 +242,8 @@ pub fn run(handover: &Path, plan_file: &Path, tools: &mut dyn StitchTools) -> Re
     let text = std::fs::read_to_string(handover)
         .with_context(|| format!("cannot read {}", handover.display()))?;
     let h = crate::process::parse_handover(&text)?;
-    crate::process::write_plan(plan_file, &plan(&h.photos, tools))
+    let mut report = crate::progress::report;
+    crate::process::write_plan(plan_file, &plan(&h.photos, tools, &mut report))
 }
 
 /// A sidecar for a photo nobody has edited: darktable applies its defaults, then the style.
@@ -217,6 +275,7 @@ impl<'a> RealStitch<'a> {
         sources: &[Photo],
         look: Look,
         target: &Path,
+        step: &mut dyn FnMut(usize),
     ) -> Result<()> {
         use crate::process::Tools;
         let dt = crate::darktable::Darktable::prepare(
@@ -239,6 +298,7 @@ impl<'a> RealStitch<'a> {
             }
             Look::Style => std::fs::write(&edit, UNEDITED)?,
         }
+        step(1);
         let mut parts = Vec::new();
         for s in sources {
             let part = dir.join(format!("{}.tif", stem(&s.raw)));
@@ -247,6 +307,7 @@ impl<'a> RealStitch<'a> {
                 Look::Style => dt.export_tiff(&s.raw, &edit, &part, true, Some(STYLE))?,
             }
             parts.push(part);
+            step(1 + parts.len());
         }
         let pto = dir.join("panorama.pto");
         let hugin = &self.cfg.hugin;
@@ -273,6 +334,7 @@ impl<'a> RealStitch<'a> {
         if !out.status.success() {
             return Err(NotAligned(tail(&out)).into());
         }
+        step(sources.len() + 2);
         let prefix = dir.join("panorama");
         let out = run(
             Command::new(&hugin.executor)
@@ -285,6 +347,7 @@ impl<'a> RealStitch<'a> {
         if !out.status.success() || !result.is_file() {
             bail!("hugin's stitcher made no panorama: {}", tail(&out));
         }
+        step(steps(sources.len()));
         // next to the target first, so the panorama appears in one piece; never over a file
         let tmp = target.with_extension("tif.photoflow");
         std::fs::copy(&result, &tmp).with_context(|| format!("cannot write {}", tmp.display()))?;
@@ -308,7 +371,13 @@ fn tail(out: &std::process::Output) -> String {
 }
 
 impl StitchTools for RealStitch<'_> {
-    fn stitch(&mut self, sources: &[Photo], look: Look, target: &Path) -> Result<PathBuf> {
+    fn stitch(
+        &mut self,
+        sources: &[Photo],
+        look: Look,
+        target: &Path,
+        step: &mut dyn FnMut(usize),
+    ) -> Result<PathBuf> {
         let dir = self.cfg.data_dir()?.join("stitch").join(format!(
             "{}-{}",
             stem(target),
@@ -318,7 +387,7 @@ impl StitchTools for RealStitch<'_> {
             std::fs::remove_dir_all(&dir)?;
         }
         std::fs::create_dir_all(&dir)?;
-        match self.stitch_in(&dir, sources, look, target) {
+        match self.stitch_in(&dir, sources, look, target, step) {
             Ok(()) => Ok(dir),
             Err(e) => {
                 let _ = std::fs::remove_dir_all(&dir);
@@ -350,9 +419,18 @@ mod tests {
     }
 
     impl StitchTools for Fake {
-        fn stitch(&mut self, s: &[Photo], look: Look, target: &Path) -> Result<PathBuf> {
+        fn stitch(
+            &mut self,
+            s: &[Photo],
+            look: Look,
+            target: &Path,
+            step: &mut dyn FnMut(usize),
+        ) -> Result<PathBuf> {
             if self.not_aligned {
                 return Err(NotAligned("2 image groups".into()).into());
+            }
+            for k in 1..=steps(s.len()) {
+                step(k);
             }
             self.stitched.push((
                 s.iter().map(|p| p.raw.clone()).collect(),
@@ -361,6 +439,30 @@ mod tests {
             ));
             Ok(PathBuf::from("/work/parts"))
         }
+    }
+
+    #[test]
+    fn the_progress_gives_each_set_an_equal_share() {
+        // a set of four photos (7 steps), then the set of three (6 steps)
+        let mut photos = set();
+        for n in 70..74 {
+            photos.push(photo(
+                &format!("/f/_DSC80{n}.ARW"),
+                &["photoflow|panorama|_DSC8070"],
+                &[],
+            ));
+        }
+        let mut seen = Vec::new();
+        plan(&photos, &mut Fake::default(), &mut |d, t| seen.push((d, t)));
+        assert!(seen.iter().all(|&(_, t)| t == progress::SCALE));
+        let done: Vec<usize> = seen.iter().map(|&(d, _)| d).collect();
+        assert!(done.windows(2).all(|w| w[0] <= w[1]), "{done:?}");
+        // the first set's steps fill the first half, the second set's the second
+        assert_eq!(done.first(), Some(&0));
+        assert!(done.contains(&500));
+        assert_eq!(done.last(), Some(&progress::SCALE));
+        let first_half = done.iter().filter(|&&d| d < 500).count();
+        assert_eq!(first_half, 1 + steps(4) - 1); // the start, then all but the set's last step
     }
 
     const SET: &str = "photoflow|panorama|_DSC8266";
@@ -392,7 +494,7 @@ mod tests {
     #[test]
     fn a_set_is_stitched_into_its_folder_and_imported() {
         let mut fake = Fake::default();
-        let p = plan(&set(), &mut fake);
+        let p = plan(&set(), &mut fake, &mut |_, _| {});
         assert_eq!(fake.stitched.len(), 1);
         let (sources, look, target) = &fake.stitched[0];
         assert_eq!(sources[0], PathBuf::from("/t/_DSC8266.ARW"), "in order");
@@ -434,7 +536,7 @@ mod tests {
             not_aligned: true,
             ..Default::default()
         };
-        let p = plan(&set(), &mut fake);
+        let p = plan(&set(), &mut fake, &mut |_, _| {});
         for s in [
             "/t/_DSC8266.ARW.xmp",
             "/t/_DSC8267.ARW.xmp",
@@ -467,6 +569,7 @@ mod tests {
         let p = plan(
             &with_panorama("photoflow|panorama look|my style"),
             &mut fake,
+            &mut |_, _| {},
         );
         let (sources, look, target) = &fake.stitched[0];
         assert_eq!(sources.len(), 3, "not the panorama itself");
@@ -485,7 +588,11 @@ mod tests {
     #[test]
     fn a_look_the_set_has_already_isnt_stitched_again() {
         let mut fake = Fake::default();
-        let p = plan(&with_panorama("photoflow|panorama look|day"), &mut fake);
+        let p = plan(
+            &with_panorama("photoflow|panorama look|day"),
+            &mut fake,
+            &mut |_, _| {},
+        );
         assert!(fake.stitched.is_empty());
         assert!(p.is_empty());
     }
@@ -507,7 +614,7 @@ mod tests {
             })
             .collect();
         let mut fake = Fake::default();
-        let p = plan(&photos, &mut fake);
+        let p = plan(&photos, &mut fake, &mut |_, _| {});
         assert!(fake.stitched.is_empty());
         assert_eq!(p.len(), 2);
         assert_eq!(p[0].1, vec![Step::Tag(format!("{OPEN_TAG}{NAME_TAKEN}"))]);

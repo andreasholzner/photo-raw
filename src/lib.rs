@@ -21,6 +21,7 @@ pub mod night_edit;
 pub mod nights;
 pub mod panorama;
 pub mod process;
+pub mod progress;
 pub mod reference_set;
 pub mod scenarios;
 pub mod scene;

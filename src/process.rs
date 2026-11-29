@@ -116,6 +116,8 @@ pub trait Tools {
     fn capture(&mut self, p: &Photo) -> Result<crate::exif::Capture>;
     /// Why automatic edits are blocked, if they are (a darktable upgrade, US-9).
     fn edits_blocked(&mut self) -> Result<Option<String>>;
+    /// `done` of `total` steps are done (US-28).
+    fn progress(&mut self, _done: usize, _total: usize) {}
 }
 
 /// The open steps and reports of US-9.
@@ -166,7 +168,8 @@ pub fn parse_handover(text: &str) -> Result<Handover> {
 
 /// The plan for the handed-over photos: each photo is decided on its own (aurora photos with
 /// their night's sky colour), then the photos are looked at together for comparison duplicates
-/// (US-10) and panorama proposals (US-12).
+/// (US-10) and panorama proposals (US-12). Each photo is a step of the progress, the photos
+/// together one last step (US-28).
 pub fn plan(handover: &Handover, tools: &mut dyn Tools) -> Vec<(PathBuf, Vec<Step>)> {
     use crate::nights;
     let wished = Handover {
@@ -213,7 +216,9 @@ pub fn plan(handover: &Handover, tools: &mut dyn Tools) -> Vec<(PathBuf, Vec<Ste
     };
     let mut aurora_originals = Vec::new();
     let mut plan: Vec<(PathBuf, Vec<Step>)> = Vec::new();
+    let total = handover.photos.len() + 1;
     for (i, p) in handover.photos.iter().enumerate() {
+        tools.progress(i, total);
         let mut aurora = false;
         let mut edit = None;
         let choice = choice_of(night_of[i]);
@@ -246,6 +251,7 @@ pub fn plan(handover: &Handover, tools: &mut dyn Tools) -> Vec<(PathBuf, Vec<Ste
         }
         plan.push((p.sidecar.clone(), steps));
     }
+    tools.progress(handover.photos.len(), total);
     if !handover.darkroom_open {
         compare_colours(
             handover,
@@ -750,6 +756,10 @@ impl<'a> RealTools<'a> {
 }
 
 impl Tools for RealTools<'_> {
+    fn progress(&mut self, done: usize, total: usize) {
+        crate::progress::report(done, total);
+    }
+
     fn classify(&mut self, p: &Photo) -> Result<Class> {
         let exposure = crate::exif::read(&p.raw)?;
         let answer = classify::answer(&p.tags);
@@ -897,6 +907,8 @@ mod tests {
         snow: bool,
         /// The photo's sidecar; without one, every photo is freshly imported.
         sidecar: Option<String>,
+        /// The progress reported (US-28).
+        progress: Vec<(usize, usize)>,
     }
 
     fn fake<F: FnMut(&Photo) -> Result<Class>>(class: F) -> Fake<F> {
@@ -906,6 +918,7 @@ mod tests {
             reached: true,
             snow: false,
             sidecar: None,
+            progress: Vec::new(),
         }
     }
 
@@ -981,6 +994,22 @@ mod tests {
         fn capture(&mut self, _: &Photo) -> Result<crate::exif::Capture> {
             bail!("no capture time")
         }
+        fn progress(&mut self, done: usize, total: usize) {
+            self.progress.push((done, total));
+        }
+    }
+
+    #[test]
+    fn each_photo_is_a_step_and_the_photos_together_the_last() {
+        let text = format!(
+            "darkroom\t0\n{}\n{}\n{}\n",
+            photo("/p/a.ARW", false, &[]),
+            photo("/p/b.ARW", false, &[]),
+            photo("/p/c.ARW", false, &[])
+        );
+        let mut t = fake(|_: &Photo| Ok(Class::Night));
+        plan(&parse_handover(&text).unwrap(), &mut t);
+        assert_eq!(t.progress, vec![(0, 4), (1, 4), (2, 4), (3, 4)]);
     }
 
     fn tags_of(steps: &[Step]) -> Vec<String> {

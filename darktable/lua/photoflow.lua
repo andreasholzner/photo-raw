@@ -224,8 +224,9 @@ end
 
 -- `wishes`: tags chosen with a panel button (US-14); the tool sets them once the edit has them
 --- Runs `photoflow <command> <handover> <plan>` with `lines` as the hand-over file and returns
---- the plan it wrote; fails loudly.
-local function call_program(command, lines)
+--- the plan it wrote; fails loudly. With `on_progress`, it gets the steps (done, total) the
+--- program reports while it runs (US-28).
+local function call_program(command, lines, on_progress)
   local handover, plan = os.tmpname(), os.tmpname()
   local f = assert(io.open(handover, "w")); f:write(table.concat(lines, "\n"), "\n"); f:close()
   local config = dt.preferences.read(MODULE, "config", "string")
@@ -233,7 +234,32 @@ local function call_program(command, lines)
     .. (config ~= "" and (" --config " .. quote(config)) or "")
     .. " " .. command .. " " .. quote(handover) .. " " .. quote(plan)
     .. " 2>>" .. quote(dt.configuration.tmp_dir .. "/photoflow.log")
-  local rc = dt.control.execute(cmd)
+  local rc
+  if on_progress then
+    -- US-28: in the background, so darktable's Lua runs on while this waits for the exit code and
+    -- reads the progress file the program rewrites after each step
+    local progress, status = os.tmpname(), os.tmpname()
+    os.remove(status)
+    dt.control.execute("(PHOTOFLOW_PROGRESS=" .. quote(progress) .. " " .. cmd .. "; echo $? > "
+      .. quote(status .. ".tmp") .. "; mv " .. quote(status .. ".tmp") .. " " .. quote(status)
+      .. ") </dev/null >/dev/null 2>&1 &")
+    local last
+    while not rc do
+      local p = read(progress)
+      if p and p ~= last then
+        last = p
+        local done, total = p:match("^(%d+)\t(%d+)")
+        if done then on_progress(tonumber(done), tonumber(total)) end
+      end
+      local s = read(status)
+      if s then rc = tonumber(s:match("%d+")) or -1
+      elseif dt.control.ending then rc = -1
+      else dt.control.sleep(250) end
+    end
+    os.remove(progress); os.remove(status)
+  else
+    rc = dt.control.execute(cmd)
+  end
   local text = read(plan)
   os.remove(handover); os.remove(plan)
   if rc ~= 0 or not text then
@@ -260,8 +286,19 @@ local function run(images, job, wishes, command, night_colours)
         img.is_altered and "1" or "0", table.concat(tags, "\31"), table.concat(wishes or {}, "\31") }, "\t")
     end
   end
+  local photos = #lines - 1
   for _, l in ipairs(night_colours or {}) do lines[#lines + 1] = l end
-  local text = call_program(command or "process", lines)
+  -- US-28: the bar moves with the program's steps; the panel names the photo being processed
+  local processing = (command or "process") == "process"
+  local function on_progress(done, total)
+    if job.valid then job.percent = 0.3 + 0.6 * done / math.max(total, 1) end
+    if processing and photos > 0 then
+      M.progress = "processing photo " .. math.min(done + 1, photos) .. " of " .. photos
+    end
+  end
+  local called, text = pcall(call_program, command or "process", lines, on_progress)
+  M.progress = nil
+  if not called then error(text, 0) end
   if job.valid then job.percent = 0.9 end
   -- the panel's polling pauses meanwhile and a moment after: darktable reloads the collection and
   -- thumbnails after imports and duplicates, and a refresh at the same time can crash it
@@ -291,9 +328,9 @@ local function enqueue(images, wishes, command)
   dt.control.dispatch(function()
     while #queue > 0 do
       local next_run = table.remove(queue, 1)
-      local what = next_run.command == "stitch" and "stitching " or ""
-      local job = dt.gui.create_job("photoflow: " .. what .. #next_run.images .. " photos", true,
-        function(j) j.valid = false end)
+      local name = next_run.command == "stitch" and "photoflow: panorama stitching"
+        or ("photoflow: " .. #next_run.images .. " photos")
+      local job = dt.gui.create_job(name, true, function(j) j.valid = false end)
       local ok, err = pcall(run, next_run.images, job, next_run.wishes, next_run.command,
         next_run.night_colours)
       if job.valid then job.valid = false end
@@ -1217,6 +1254,8 @@ local function install_panel()
     return row(labels, caption)
   end
   local selected_line = nw("label") { label = "", halign = "start", ellipsize = "end" }
+  -- US-28: "processing photo X of N" while photoflow runs
+  local progress_line = nw("label") { label = "", halign = "start", visible = false }
   local groups = {
     -- answered with the class buttons of the selected photos (US-26)
     answer = nw("box") { orientation = "horizontal",
@@ -1248,6 +1287,7 @@ local function install_panel()
     warning,
     warning_ok,
     header,
+    progress_line,
     steps_box,
     whole,
     leave_out,
@@ -1296,6 +1336,8 @@ local function install_panel()
     warning_ok.visible = w ~= ""
     warning.label = w ~= "" and ("⚠ " .. wrap(w, 44)) or ""
     header.label = folder .. ": " .. state
+    progress_line.visible = M.progress ~= nil
+    progress_line.label = M.progress or ""
     for i, b in ipairs(step_buttons) do
       local s = steps[i]
       b.visible = s ~= nil
@@ -1357,6 +1399,8 @@ local function on_screen()
   end
   local c = dt.collection
   key[#key + 1] = "|" .. #c .. "|" .. (#c > 0 and c[1].id or "")
+  -- and whether photoflow's progress changed (US-28)
+  key[#key + 1] = "|" .. (M.progress or "")
   return table.concat(key, ",")
 end
 M.watching = true
