@@ -80,7 +80,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-25](#us-25--status-in-the-terminal)                         | ✅     | Status in the terminal                         | [darktable integration](#darktable-integration) |
 | [US-26](#us-26--override-the-classification)                    | ✅     | Override the classification                    | [Automatic editing](#automatic-editing)         |
 | [US-27](#us-27--investigate-possible-dedicated-snow-look)       | ⏳     | Investigate possible dedicated snow look       | [Automatic editing](#automatic-editing)         |
-| [US-28](#us-28--progress-while-processing-and-stitching)        | 🚧     | Progress while processing and stitching        | [darktable integration](#darktable-integration) |
+| [US-28](#us-28--progress-while-processing-and-stitching)        | ✅     | Progress while processing and stitching        | [darktable integration](#darktable-integration) |
 
 ### Maintaining this file
 
@@ -483,7 +483,7 @@ also without darktable running.
 
 ### US-28 — Progress while processing and stitching
 
-**In progress 🚧** — As the owner, I want to see in darktable how far photoflow has got, so a long
+**Done ✅** — As the owner, I want to see in darktable how far photoflow has got, so a long
 run doesn't look stuck.
 
 **Acceptance criteria:** Checked by unit tests; the bar and the panel by the owner in darktable.
