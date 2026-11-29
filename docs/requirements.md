@@ -493,3 +493,5 @@ run doesn't look stuck.
 - Stitching: the bar is named "photoflow: panorama stitching" and moves after the parts' edit,
   after each exported part, after aligning and after stitching; with several sets each gets an
   equal share. The steps are uneven, and that's fine.
+- Stopping the job in darktable, or closing darktable, ends the run with everything it started
+  (renders, hugin); nothing of the run is applied.

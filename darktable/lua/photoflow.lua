@@ -223,10 +223,16 @@ local function night_colour_lines(images)
 end
 
 -- `wishes`: tags chosen with a panel button (US-14); the tool sets them once the edit has them
+--- Ends the running photoflow program and everything it started (US-28).
+function M.stop_program()
+  if M.running then dt.control.execute("kill -TERM -- -" .. M.running .. " 2>/dev/null") end
+end
+
 --- Runs `photoflow <command> <handover> <plan>` with `lines` as the hand-over file and returns
 --- the plan it wrote; fails loudly. With `on_progress`, it gets the steps (done, total) the
---- program reports while it runs (US-28).
-local function call_program(command, lines, on_progress)
+--- program reports while it runs, and the program is ended once `stopped()` is true; then it
+--- returns nil (US-28).
+local function call_program(command, lines, on_progress, stopped)
   local handover, plan = os.tmpname(), os.tmpname()
   local f = assert(io.open(handover, "w")); f:write(table.concat(lines, "\n"), "\n"); f:close()
   local config = dt.preferences.read(MODULE, "config", "string")
@@ -237,14 +243,16 @@ local function call_program(command, lines, on_progress)
   local rc
   if on_progress then
     -- US-28: in the background, so darktable's Lua runs on while this waits for the exit code and
-    -- reads the progress file the program rewrites after each step
-    local progress, status = os.tmpname(), os.tmpname()
+    -- reads the progress file the program rewrites after each step. setsid gives the program a
+    -- process group of its own, so stopping it also ends its renders.
+    local progress, status, pid_file = os.tmpname(), os.tmpname(), os.tmpname()
     os.remove(status)
-    dt.control.execute("(PHOTOFLOW_PROGRESS=" .. quote(progress) .. " " .. cmd .. "; echo $? > "
-      .. quote(status .. ".tmp") .. "; mv " .. quote(status .. ".tmp") .. " " .. quote(status)
-      .. ") </dev/null >/dev/null 2>&1 &")
-    local last
+    dt.control.execute("(PHOTOFLOW_PROGRESS=" .. quote(progress) .. " setsid " .. cmd .. " & echo $! > "
+      .. quote(pid_file) .. "; wait $!; echo $? > " .. quote(status .. ".tmp") .. "; mv "
+      .. quote(status .. ".tmp") .. " " .. quote(status) .. ") </dev/null >/dev/null 2>&1 &")
+    local last, ended = nil, false
     while not rc do
+      M.running = (read(pid_file) or ""):match("%d+")
       local p = read(progress)
       if p and p ~= last then
         last = p
@@ -252,11 +260,20 @@ local function call_program(command, lines, on_progress)
         if done then on_progress(tonumber(done), tonumber(total)) end
       end
       local s = read(status)
-      if s then rc = tonumber(s:match("%d+")) or -1
-      elseif dt.control.ending then rc = -1
-      else dt.control.sleep(250) end
+      if s then
+        rc = tonumber(s:match("%d+")) or -1
+      else
+        if not ended and M.running and (dt.control.ending or (stopped and stopped())) then
+          ended = true
+          M.stop_program()
+        end
+        -- darktable is closing: no waiting for the program's end
+        if ended and dt.control.ending then rc = -1 else dt.control.sleep(250) end
+      end
     end
-    os.remove(progress); os.remove(status)
+    M.running = nil
+    os.remove(progress); os.remove(status); os.remove(pid_file)
+    if ended then os.remove(handover); os.remove(plan); return nil end
   else
     rc = dt.control.execute(cmd)
   end
@@ -296,9 +313,12 @@ local function run(images, job, wishes, command, night_colours)
       M.progress = "processing photo " .. math.min(done + 1, photos) .. " of " .. photos
     end
   end
-  local called, text = pcall(call_program, command or "process", lines, on_progress)
+  local called, text = pcall(call_program, command or "process", lines, on_progress,
+    function() return not job.valid end)
   M.progress = nil
   if not called then error(text, 0) end
+  -- stopped in darktable: nothing of the run is applied
+  if not text then return end
   if job.valid then job.percent = 0.9 end
   -- the panel's polling pauses meanwhile and a moment after: darktable reloads the collection and
   -- thumbnails after imports and duplicates, and a refresh at the same time can crash it
@@ -1432,6 +1452,9 @@ dt.register_event(MODULE, "post-import-film", function()
   local images = imported; imported = {}
   M.process(images)
 end)
+-- US-28: closing darktable ends a running photoflow program too
+dt.register_event(MODULE .. "_exit", "exit", function() M.stop_program() end)
+
 dt.register_event(MODULE, "shortcut", function()
   local images = {}
   for _, img in ipairs(dt.gui.action_images) do images[#images + 1] = img end
