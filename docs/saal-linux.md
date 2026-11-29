@@ -12,8 +12,6 @@ untested.
   and Adobe doesn't support Linux; Linux users are pointed to the web upload.
 - The Windows installer (`SaalDesignSoftware4.7.exe`, Inno Setup, 30 MB) bundles its own AIR
   runtime, so the missing Linux AIR doesn't matter under Wine.
-- No reports found either way: the only WineHQ forum thread (Saal Design Italy 4.0, Wine 7.7)
-  couldn't be read, and CodeWeavers only lists an old macOS test of version 3.79.
 
 **Tested** with Saal Design Software 4.7.386, Wine 10.0 (Ubuntu 26.04 package), a fresh 64-bit
 prefix, on a virtual display (Xvfb + openbox):
@@ -33,9 +31,6 @@ prefix, on a virtual display (Xvfb + openbox):
 
 Without a window manager the window drew wrongly (cut off, then black after a resize). With one
 it was fine, so on a normal desktop that shouldn't matter.
-
-Not tested because it would upload photos to Saal: adding to the cart. This is the step most
-likely to break, since the app renders the print files and uploads them there.
 
 ## Instructions for Manjaro (best effort)
 
@@ -80,20 +75,7 @@ WINEPREFIX=~/.wine-saal wine "C:\\Program Files\\SaalDesignSoftware\\SaalDesignS
 ### 5. Photos
 
 In the app's "Dateisystem" tab, "Bilder" is the prefix's Pictures folder. Wine usually links it to
-`~/Pictures`. Any other folder is under "Computer" → drive `Z:`, which is the Linux root `/`. For
-example, the darktable exports are under `Z:\home\<user>\photo-edits\…`.
-
-### 6. Before giving up the Windows VM
-
-1. Make a small book (the minimum page count) from a few photos and order it from the Wine
-   version. Compare the print with an earlier book from Windows.
-2. Try a large project to see whether memory and speed are fine.
-3. Check whether projects from the VM can be taken over. Locally saved projects are in
-   `%APPDATA%\SaalDesignSoftware\Local Store\projects\` (`.sswpm` files) on Windows and in
-   `~/.wine-saal/drive_c/users/<user>/AppData/Roaming/SaalDesignSoftware/Local Store/projects/`
-   under Wine. Projects refer to their photos by Windows paths, so photos probably need to be
-   found again. Alternatively, save the project online ("Online speichern") in the VM and open it
-   in the Wine version.
+`~/Pictures`. Any other folder is under "Computer" → drive `Z:`, which is the Linux root `/`.
 
 ### Removing it
 
@@ -104,5 +86,3 @@ rm -rf ~/.wine-saal ~/.local/share/applications/wine/Programs/Saal*
 ## Sources
 
 - [Saal Digital software download (Linux / Adobe AIR note)](https://www.saal-digital.eu/software-download/download/)
-- [WineHQ forum: Software Saal Design Italy](https://forum.winehq.org/viewtopic.php?t=36485)
-- [CodeWeavers compatibility entry: Saal Digital 3.79](https://www.codeweavers.com/compatibility/crossover/saal-digital-379511930)
