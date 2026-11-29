@@ -519,6 +519,10 @@ impl Driver for Sim {
         anyhow::bail!("not simulated: the to-do panel's {action}")
     }
 
+    fn export(&mut self, action: &str, _: &str) -> Result<String> {
+        anyhow::bail!("not simulated: exporting ({action})")
+    }
+
     /// Marking a set, as photoflow's script does; the other actions only against darktable.
     fn pano(&mut self, action: &str) -> Result<()> {
         anyhow::ensure!(action == "mark", "not simulated: {action}");

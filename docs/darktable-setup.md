@@ -23,6 +23,15 @@ exporting them with the new one sharpens them twice.
    300 dpi, target `$(FILE_FOLDER)/fotobuch_exported/$(FILE_NAME)`.
 3. Leave "Fotobuch" as it is.
 
+The panel's button "Export for print" (US-16) exports the selected photos with these two presets,
+each photo with the one its edit needs (sharpen or highpass switched on: "Fotobuch"), and uses
+them as saved. It finds them by name: renaming either preset stops it with a message.
+
+Its warning about photos sharpened twice is dark red: `photoflow setup` keeps a marked block
+with that rule in darktable's `user.css` (your own rules there stay) and switches on preferences
+→ general → "modify selected theme with CSS tweaks below". darktable saves that preference when
+it quits, so run setup with darktable closed; setup warns if it isn't.
+
 "photoflow Druck v1" = the tone curve of "Aufhellung Druck" + sharpen "mehr schärfen"
 (radius 3.0, amount 1.2, threshold 0.5). For an edit without sharpening it gives exactly the
 same result as today's "Fotobuch" export of the same edit with sharpening.

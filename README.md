@@ -9,6 +9,12 @@ Requirements, decisions and background: [docs/](docs/) — start with
 ## Install and update
 
 ```sh
+./install.sh
+```
+
+does the same as
+
+```sh
 cargo build --release
 cp target/release/photoflow ~/.local/bin/   # or anywhere else in $PATH
 photoflow setup
@@ -17,9 +23,11 @@ photoflow setup
 `photoflow setup` installs the darktable script (`~/.config/darktable/lua/photoflow.lua`, loaded
 from `luarc`) with the path of the program it was run from, and puts photoflow's styles into
 `~/.config/darktable/photoflow-styles/`; darktable imports the ones it doesn't have yet when it
-starts. It also lists the programs photoflow runs and whether it found them, with their paths.
-Without a configuration it writes an example one. To update, copy the new program over
-the old one and run `photoflow setup` again; then restart darktable.
+starts. It colours the panel's warning through darktable's `user.css`, and lists the programs
+photoflow runs and whether it found them, with their paths. Each check and action is marked
+`[ OK ]` or `[FAIL]`. Without a configuration it writes an example one. Quit darktable before
+running it (setup says so if darktable is running). To update, copy the new program over the
+old one and run `photoflow setup` again.
 
 Needs `darktable-cli` (same version as the darktable you edit with) and, for stitching
 panoramas, hugin's command-line tools (`pto_gen`, `hugin_executor`).

@@ -157,10 +157,10 @@ Feature: US-14 — To-do panel in darktable
       And only the buttons "<active>" can be pressed
 
       Examples:
-        | photo                     | tags                                                    | line                                 | active                        |
-        | A day photo in sigmoid    | photoflow\|class\|day+photoflow\|look\|sigmoid          | selected: day · sigmoid · dehaze off | AgX, dehaze on, process again |
-        | A violet aurora photo     | photoflow\|class\|aurora+photoflow\|sky\|blue-violet     | selected: aurora · violet sky        | neutral sky, process again    |
-        | A photo I edited by hand  | photoflow\|left alone\|edited by hand                    | selected: edited by hand             | process again                 |
+        | photo                    | tags                                                 | line                                 | active                                          |
+        | A day photo in sigmoid   | photoflow\|class\|day+photoflow\|look\|sigmoid       | selected: day · sigmoid · dehaze off | AgX, dehaze on, process again, Export for print |
+        | A violet aurora photo    | photoflow\|class\|aurora+photoflow\|sky\|blue-violet | selected: aurora · violet sky        | neutral sky, process again, Export for print    |
+        | A photo I edited by hand | photoflow\|left alone\|edited by hand                | selected: edited by hand             | process again, Export for print                 |
 
     Scenario: Two photos in different looks
       Given a folder of three photos
@@ -168,7 +168,7 @@ Feature: US-14 — To-do panel in darktable
       And the second photo carries the tag "photoflow|class|day"
       When I select the first two photos
       Then the panel shows "selected: 2 photos · day · sigmoid 1, AgX 1 · dehaze off"
-      And only the buttons "AgX, sigmoid, dehaze on, mark and stitch, process again" can be pressed
+      And only the buttons "AgX, sigmoid, dehaze on, mark and stitch, process again, Export for print" can be pressed
 
   @darktable-app
   Rule: "process again" starts the selected photos from scratch

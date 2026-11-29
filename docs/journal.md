@@ -1695,3 +1695,36 @@ the pixel to darktable's own setting, and differs clearly from no correction (me
 levels). One fixed setting therefore serves every lens that reports itself; the manual Samyang
 12 mm (lens "----") gets the owner's preset "12mm, f/2.0".
 
+
+### 2026-11-28 — US-16 spike: exporting from Lua, and seeing a manual export
+
+darktable 5.6.1 (Lua API 9.7.0) under a virtual display, the owner's configuration and presets
+copied, throwaway library, copies of three edited raws: `_DSC8015` (sharpen), `_DSC8240`
+(highpass only), `_DSC8059` (no sharpening); script, runner and notes in `spikes/us-16-export/`.
+Which style an export got was measured on the JPEG (mean absolute Laplacian at 2000 px); the
+history embedded in the JPEG is the edit only, without the export style. Reference for
+`_DSC8059` with darktable-cli: no style 0.051, "Aufhellung Druck" 0.043, "photoflow Druck v1"
+0.083.
+
+- **An export preset can be chosen from Lua:** `dt.gui.action("lib/export/preset/<name>", 0, "",
+  "activate", 1.0)` loads it into the export module, and `lib/export/start export` presses the
+  export button for the selected photos. "Fotobuch": `_DSC8059` 0.045; "Fotobuch (neu)": 0.087.
+- **The style is read when the export job runs, not when export is pressed.** Switching the
+  preset two seconds after pressing export gave the first export the new style (`_DSC8059`
+  0.087 with "Fotobuch"). Exporting two groups with two presets has to wait until the first
+  group's photos are all exported.
+- **Writing the style through `dt.preferences.write("darktable", …)` changes nothing** in the
+  export module; reading darktable's own settings that way works.
+- **Every exported photo raises `intermediate-export-image`** with the photo and the final file
+  name, also while the selection changes during the export. During it, the style setting reads
+  what the export module shows now (wrong for a job started before a preset switch). There is no
+  event for the end of an export; the photos to act on (`dt.gui.action_images`) follow the
+  current selection, not the export's. Lua's own `write_image` raises the event too, without a
+  storage.
+- **An export never replaces a file:** with the owner's preset setting (on conflict: create a
+  unique name), a photo exported again gets `_01`, `_02`, … next to the earlier JPEG.
+- **The export button acts on the hovered photo** with the owner's "prioritize the hovered image
+  over the selected images" (`plugins/lighttable/act_on`): in the self-test (pointer resting over
+  the thumbnails) the second group exported the first group's photo again. The script therefore
+  waits until darktable acts on exactly the group (`dt.gui.action_images`) before pressing export;
+  the self-test's darktable acts on the selection only.

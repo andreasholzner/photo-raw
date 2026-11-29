@@ -33,6 +33,14 @@ enum Command {
         /// Plan file for the darktable script to carry out
         plan: PathBuf,
     },
+    /// Choose the print export preset of the photos darktable hands over (called by photoflow's
+    /// darktable script, US-16)
+    ExportPresets {
+        /// Hand-over file written by the darktable script: one sidecar per line
+        handover: PathBuf,
+        /// Plan file for the darktable script: each sidecar with its preset
+        plan: PathBuf,
+    },
     /// Try the aurora edit on raw photos, from darktable's defaults (development aid, US-10)
     #[command(hide = true)]
     AuroraEdit {
@@ -66,7 +74,7 @@ enum Command {
         #[arg(long)]
         all: bool,
     },
-    /// Install or update photoflow's darktable script and styles (restart darktable afterwards)
+    /// Install or update photoflow's darktable script and styles (with darktable closed)
     Setup,
     /// Find where the land meets the sky in raw photos and print it (US-23)
     Horizon {
@@ -102,10 +110,19 @@ enum Selftest {
     Accept,
 }
 
+use anyhow::Context;
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     if let Command::Setup = cli.command {
-        return report(setup(cli.config.as_deref()).map(|()| true));
+        return report(setup(cli.config.as_deref()).or_else(|e| {
+            let colour = setup_colour();
+            println!(
+                "{}",
+                photoflow::setup::Outcome::fail(format!("{e:#}")).line(colour)
+            );
+            Ok(false)
+        }));
     }
     let result = config::Config::load(cli.config.as_deref()).and_then(|cfg| match cli.command {
         Command::Setup => unreachable!(),
@@ -116,6 +133,9 @@ fn main() -> ExitCode {
         }
         Command::Selftest(Selftest::Accept) => selftest::accept(&cfg),
         Command::Process { handover, plan } => run_process(&cfg, &handover, &plan),
+        Command::ExportPresets { handover, plan } => {
+            photoflow::export::run(&handover, &plan).map(|()| true)
+        }
         Command::Stitch { handover, plan } => {
             let mut tools = photoflow::stitch::RealStitch::new(&cfg)?;
             photoflow::stitch::run(&handover, &plan, &mut tools).map(|()| true)
@@ -155,9 +175,23 @@ fn report(result: anyhow::Result<bool>) -> ExitCode {
     }
 }
 
+/// Whether setup colours its `[ OK ]` and `[FAIL]` marks: on a terminal, unless NO_COLOR is set.
+fn setup_colour() -> bool {
+    use std::io::IsTerminal;
+    std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none()
+}
+
 /// Installs the darktable script and styles for this program (US-17); without a configuration
-/// it writes the example one for the owner to complete.
-fn setup(config_file: Option<&std::path::Path>) -> anyhow::Result<()> {
+/// it writes the example one for the owner to complete. Each check and action is printed with
+/// `[ OK ]` or `[FAIL]`; false if any failed.
+fn setup(config_file: Option<&std::path::Path>) -> anyhow::Result<bool> {
+    use photoflow::setup::Outcome;
+    let colour = setup_colour();
+    let mut all_ok = true;
+    let mut print = |o: Outcome| {
+        all_ok &= o.ok;
+        println!("{}", o.line(colour));
+    };
     let path = config::Config::path(config_file)?;
     let (dt_config, tools) = if path.is_file() {
         let cfg = config::Config::load(Some(&path))?;
@@ -165,27 +199,27 @@ fn setup(config_file: Option<&std::path::Path>) -> anyhow::Result<()> {
         (cfg.darktable_config_dir()?, tools)
     } else {
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
+            std::fs::create_dir_all(dir)
+                .with_context(|| format!("cannot create {}", dir.display()))?;
         }
-        std::fs::write(&path, config::EXAMPLE)?;
-        println!(
+        std::fs::write(&path, config::EXAMPLE)
+            .with_context(|| format!("cannot write the configuration {}", path.display()))?;
+        print(Outcome::ok(format!(
             "wrote the configuration {}: set photo_root in it to the folder with your trip folders",
             path.display()
-        );
+        )));
         let tools = photoflow::setup::check_tools(&Default::default(), &Default::default());
         (config::default_darktable_config_dir()?, tools)
     };
     let program = std::env::current_exe()?;
     let program = program.canonicalize().unwrap_or(program);
-    for line in photoflow::setup::install(&dt_config, &program)? {
-        println!("{line}");
+    match photoflow::setup::install(&dt_config, &program) {
+        Ok(outcomes) => outcomes.into_iter().for_each(&mut print),
+        Err(e) => print(Outcome::fail(format!("{e:#}"))),
     }
     println!("Programs photoflow runs (change their paths in the configuration):");
-    for line in tools {
-        println!("{line}");
-    }
-    println!("Restart darktable to load the script.");
-    Ok(())
+    tools.into_iter().for_each(&mut print);
+    Ok(all_ok)
 }
 
 fn run_process(

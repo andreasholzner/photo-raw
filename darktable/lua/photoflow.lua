@@ -13,7 +13,9 @@
   tags. File formats: see the photoflow source, src/process.rs.
 
   The to-do panel (US-14) in the lighttable lists the open steps of the folder on screen and
-  carries the buttons that answer or finish them.
+  carries the buttons that answer or finish them; its last button exports the selected photos for
+  print, each with the preset its edit needs (US-16), and a manual export that sharpens an edit
+  twice is reported.
 
   Installed by `photoflow setup` (US-17), which writes this script, records the program's path
   in INSTALLED below and puts photoflow's styles next to it; the script imports the styles that
@@ -221,13 +223,32 @@ local function night_colour_lines(images)
 end
 
 -- `wishes`: tags chosen with a panel button (US-14); the tool sets them once the edit has them
+--- Runs `photoflow <command> <handover> <plan>` with `lines` as the hand-over file and returns
+--- the plan it wrote; fails loudly.
+local function call_program(command, lines)
+  local handover, plan = os.tmpname(), os.tmpname()
+  local f = assert(io.open(handover, "w")); f:write(table.concat(lines, "\n"), "\n"); f:close()
+  local config = dt.preferences.read(MODULE, "config", "string")
+  local cmd = quote(M.program())
+    .. (config ~= "" and (" --config " .. quote(config)) or "")
+    .. " " .. command .. " " .. quote(handover) .. " " .. quote(plan)
+    .. " 2>>" .. quote(dt.configuration.tmp_dir .. "/photoflow.log")
+  local rc = dt.control.execute(cmd)
+  local text = read(plan)
+  os.remove(handover); os.remove(plan)
+  if rc ~= 0 or not text then
+    error("photoflow " .. command .. " failed (exit " .. tostring(rc) .. "), see " ..
+      dt.configuration.tmp_dir .. "/photoflow.log")
+  end
+  return text
+end
+
 local function run(images, job, wishes, command, night_colours)
   local by_sidecar = {}
   for _, img in ipairs(images) do by_sidecar[img.sidecar] = img end
   local bad = refresh_sidecars(images)
   if job.valid then job.percent = 0.3 end
 
-  local handover, plan = os.tmpname(), os.tmpname()
   local lines = { "darkroom\t" .. (dt.gui.current_view().id == "darkroom" and "1" or "0") }
   for _, img in ipairs(images) do
     if bad[img] then
@@ -240,21 +261,8 @@ local function run(images, job, wishes, command, night_colours)
     end
   end
   for _, l in ipairs(night_colours or {}) do lines[#lines + 1] = l end
-  local f = assert(io.open(handover, "w")); f:write(table.concat(lines, "\n"), "\n"); f:close()
-
-  local config = dt.preferences.read(MODULE, "config", "string")
-  local cmd = quote(M.program())
-    .. (config ~= "" and (" --config " .. quote(config)) or "")
-    .. " " .. (command or "process") .. " " .. quote(handover) .. " " .. quote(plan)
-    .. " 2>>" .. quote(dt.configuration.tmp_dir .. "/photoflow.log")
-  local rc = dt.control.execute(cmd)
+  local text = call_program(command or "process", lines)
   if job.valid then job.percent = 0.9 end
-  local text = read(plan)
-  os.remove(handover); os.remove(plan)
-  if rc ~= 0 or not text then
-    error("photoflow " .. (command or "process") .. " failed (exit " .. tostring(rc) .. "), see " ..
-      dt.configuration.tmp_dir .. "/photoflow.log")
-  end
   -- the panel's polling pauses meanwhile and a moment after: darktable reloads the collection and
   -- thumbnails after imports and duplicates, and a refresh at the same time can crash it
   M.applying = true
@@ -688,7 +696,8 @@ local SWITCHES = {
 function M.selection_state(images)
   local states = {}
   for i, img in ipairs(images) do states[i] = M.photo_state(img) end
-  local active = { ["process again"] = #images > 0, ["mark and stitch"] = #images > 1 }
+  local active = { ["process again"] = #images > 0, ["mark and stitch"] = #images > 1,
+    ["Export for print"] = #images > 0 }
   for label, sw in pairs(SWITCHES) do
     active[label] = false
     for _, st in ipairs(states) do
@@ -736,6 +745,252 @@ local function switch(label)
   return function(images) M.process(images, { sw[4] }) end
 end
 
+-- Export for print (US-16): each photo with the print preset its edit needs, and a warning when
+-- a manual export sharpens an edit twice. From the US-16 spike (journal 2026-11-28): a preset is
+-- loaded with an action, and darktable reads the style when the export job runs, so one group is
+-- exported to the end before the next preset is loaded; every exported photo raises
+-- "intermediate-export-image" (Lua's own write_image too, without a storage), and nothing tells
+-- when an export has finished.
+local PRINT_STYLE = "photoflow Druck v1" -- the style of "Fotobuch (neu)"
+local OLD_PRESET, NEW_PRESET = "Fotobuch", "Fotobuch (neu)"
+local function export_style()
+  return dt.preferences.read("darktable", "plugins/lighttable/export/style", "string")
+end
+
+M.exporting = false -- the button exports: its photos aren't checked
+M.export_seen = {} -- the photos darktable wrote for the button's current group
+M.last_export = {} -- the button's last export: "<raw>\t<preset>\t<style>\t<file>" per photo
+M.export_runs = 0
+M.export_checks = 0 -- manual exports checked
+M.warnings = 0
+M.last_warning = nil
+
+--- The print preset of each of `images` (image → name), from the sidecars darktable has just
+--- written; fails loudly rather than guess.
+local function presets_of(images)
+  local bad = refresh_sidecars(images)
+  local by_sidecar, lines = {}, {}
+  for _, img in ipairs(images) do
+    if bad[img] then error(img.filename .. ": darktable didn't write its sidecar, its sharpening is unknown") end
+    by_sidecar[img.sidecar] = img
+    lines[#lines + 1] = img.sidecar
+  end
+  local out = {}
+  for line in call_program("export-presets", lines):gmatch("[^\n]+") do
+    local sidecar, preset = line:match("^(.*)\t(.*)$")
+    if sidecar and by_sidecar[sidecar] then out[by_sidecar[sidecar]] = preset end
+  end
+  for _, img in ipairs(images) do
+    if not out[img] then error(img.filename .. ": photoflow chose no export preset") end
+  end
+  return out
+end
+
+-- loads an export preset; its style proves it is there: only "Fotobuch (neu)" has the print style
+local function load_preset(preset)
+  dt.gui.action("lib/export/preset/" .. preset, 0, "", "activate", 1.0)
+  dt.control.sleep(500)
+  if (export_style() == PRINT_STYLE) ~= (preset == NEW_PRESET) then
+    error("the export preset \"" .. preset .. "\" is missing or has another style (now: \"" ..
+      export_style() .. "\"), see photoflow's darktable setup")
+  end
+end
+
+-- the photos of the group being exported: the lighttable shows only them
+local EXPORTING = "photoflow|exporting"
+
+-- With "prioritize the hovered image" darktable exports the photo under the mouse instead of the
+-- selection, unless that photo is selected too: the lighttable shows only the group, all selected,
+-- so whatever the mouse is over belongs to it.
+local function show_only(group)
+  local tag = dt.tags.create(EXPORTING)
+  for _, img in ipairs(group) do img:attach_tag(tag) end
+  local rule = dt.gui.libs.collect.new_rule()
+  rule.mode = "DT_LIB_COLLECT_MODE_AND"; rule.item = "DT_COLLECTION_PROP_TAG"; rule.data = EXPORTING
+  dt.gui.libs.collect.filter({ rule })
+  dt.control.sleep(1000)
+  dt.gui.selection(group)
+  dt.control.sleep(500)
+end
+
+local function untag_exporting(images)
+  local tag = dt.tags.create(EXPORTING)
+  for _, img in ipairs(images) do
+    if has_tag(img, EXPORTING) then img:detach_tag(tag) end
+  end
+end
+
+local function export_group(preset, group, job, done, total)
+  local wanted = {}
+  for _, img in ipairs(group) do wanted[img.id] = true end
+  load_preset(preset)
+  show_only(group)
+  -- a safety net: the export starts only once darktable acts on exactly the group
+  local waited = os.time()
+  local told = false
+  while true do
+    local acts = dt.gui.action_images
+    local same = #acts == #group
+    for _, img in ipairs(acts) do if not wanted[img.id] then same = false end end
+    if same then break end
+    if not told then
+      dt.print("photoflow: export for print waits: move the mouse off the photos")
+      told = true
+    end
+    if os.time() - waited > 600 then
+      error("darktable didn't act on the photos to export for 10 minutes (the mouse over a photo?)")
+    end
+    dt.control.sleep(500)
+  end
+  M.export_seen = {}
+  dt.gui.action("lib/export/start export", 0, "", "activate", 1.0)
+  local count, since = 0, os.time()
+  while count < #group do
+    dt.control.sleep(500)
+    for i = count + 1, #M.export_seen do
+      local e = M.export_seen[i]
+      if not wanted[e.image.id] then
+        error("darktable exported " .. e.image.filename .. ", which wasn't selected (was the mouse over a photo?); stopped")
+      end
+      M.last_export[#M.last_export + 1] = table.concat({ raw_path(e.image), preset, e.style, e.file }, "\t")
+    end
+    if #M.export_seen > count then
+      count = #M.export_seen; since = os.time()
+      if job.valid then job.percent = (done + count) / total end
+    elseif os.time() - since > 600 then
+      error("darktable exported " .. count .. " of " .. #group .. " photos with \"" .. preset ..
+        "\", then nothing for 10 minutes")
+    end
+  end
+end
+
+--- Exports `images` for print in the background: those whose edit sharpens with "Fotobuch", the
+--- others with "Fotobuch (neu)", each preset as saved; the export module ends on "Fotobuch (neu)".
+function M.export_for_print(images)
+  if #images == 0 or M.exporting then return end
+  M.exporting = true
+  dt.control.dispatch(function()
+    local job = dt.gui.create_job("photoflow: export for print, " .. #images .. " photos", true,
+      function(j) j.valid = false end)
+    -- what the lighttable showed, restored afterwards
+    local collection = dt.gui.libs.collect.filter()
+    local ok, err = pcall(function()
+      local presets = presets_of(images)
+      M.last_export = {}
+      local done = 0
+      for _, preset in ipairs({ OLD_PRESET, NEW_PRESET }) do
+        local group = {}
+        for _, img in ipairs(images) do
+          if presets[img] == preset then group[#group + 1] = img end
+        end
+        if #group > 0 then
+          export_group(preset, group, job, done, #images)
+          untag_exporting(group)
+          done = done + #group
+        end
+      end
+      load_preset(NEW_PRESET)
+    end)
+    if job.valid then job.valid = false end
+    untag_exporting(images)
+    dt.gui.libs.collect.filter(collection)
+    dt.control.sleep(1000)
+    dt.gui.selection(images)
+    M.exporting = false
+    M.export_runs = M.export_runs + 1
+    if ok then
+      dt.print("photoflow: exported " .. #images .. (#images == 1 and " photo" or " photos") .. " for print")
+    else
+      M.last_error = tostring(err)
+      dt.print("photoflow: " .. tostring(err))
+    end
+  end)
+end
+
+local function names(list)
+  local shown = {}
+  for i = 1, math.min(#list, 8) do shown[i] = list[i] end
+  return table.concat(shown, ", ") .. (#list > 8 and (" and " .. (#list - 8) .. " more") or "")
+end
+
+-- Warnings stay in the panel until the owner presses "OK", also across a restart of darktable
+-- (a message of darktable's own disappears after a few seconds).
+function M.warning() return dt.preferences.read(MODULE, "warning", "string") end
+
+function M.add_warning(msg)
+  local before = M.warning()
+  dt.preferences.write(MODULE, "warning", "string", before == "" and msg or (before .. "\n\n" .. msg))
+  dt.print("photoflow: " .. msg)
+  if M.refresh then M.refresh() end
+end
+
+function M.dismiss_warning()
+  dt.preferences.write(MODULE, "warning", "string", "")
+  if M.refresh then M.refresh() end
+end
+
+-- breaks `text` into lines of at most `width` characters, at spaces
+local function wrap(text, width)
+  local out = {}
+  for para in (text .. "\n"):gmatch("(.-)\n") do
+    local line = ""
+    for word in para:gmatch("%S+") do
+      if line ~= "" and utf8.len(line) + 1 + utf8.len(word) > width then
+        out[#out + 1] = line; line = word
+      else
+        line = line == "" and word or (line .. " " .. word)
+      end
+    end
+    out[#out + 1] = line
+  end
+  return table.concat(out, "\n")
+end
+
+-- A manual export with the print style: once it has as many photos as darktable acted on when
+-- the first was written (or two minutes after the last), the photos whose edit already sharpens
+-- are named in one message.
+local manual = nil
+local function check_manual_export()
+  while manual and #manual.images < manual.expected and os.time() - manual.last < 120 do
+    dt.control.sleep(1000)
+  end
+  local m = manual
+  manual = nil
+  local ok, err = pcall(function()
+    local presets = presets_of(m.images)
+    local twice = {}
+    for i, img in ipairs(m.images) do
+      if presets[img] == OLD_PRESET then twice[#twice + 1] = m.files[i]:match("[^/]*$") end
+    end
+    if #twice == 0 then return end
+    local msg = #twice .. (#twice == 1 and " photo already sharpens" or " photos already sharpen")
+      .. " and " .. (#twice == 1 and "was" or "were") .. " exported with \"" .. PRINT_STYLE
+      .. "\", sharpened twice: " .. names(twice) .. ". Export "
+      .. (#twice == 1 and "it" or "them") .. " again with \"Export for print\"."
+    M.warnings = M.warnings + 1
+    M.last_warning = msg
+    M.add_warning(msg)
+  end)
+  if not ok then M.last_error = tostring(err); dt.print("photoflow: " .. tostring(err)) end
+  M.export_checks = M.export_checks + 1
+end
+
+dt.register_event(MODULE .. "_export", "intermediate-export-image", function(_, image, filename, _, storage)
+  if not storage then return end
+  if M.exporting then
+    M.export_seen[#M.export_seen + 1] = { image = image, style = export_style(), file = filename }
+    return
+  end
+  if export_style() ~= PRINT_STYLE then return end
+  if not manual then
+    manual = { expected = #dt.gui.action_images, images = {}, files = {}, last = os.time() }
+    dt.control.dispatch(check_manual_export)
+  end
+  manual.images[#manual.images + 1] = image
+  manual.files[#manual.files + 1] = filename
+  manual.last = os.time()
+end)
+
 --- The panel's buttons, by label: each acts on the selected photos.
 M.buttons = {
   ["done"] = function(images) if M.chosen then done(images, M.chosen) end end,
@@ -765,6 +1020,7 @@ M.buttons = {
     end
     M.process(images)
   end,
+  ["Export for print"] = function(images) M.export_for_print(images) end,
   ["leave this film roll out"] = function() M.leave_out(true) end,
   ["take this film roll back in"] = function() M.leave_out(false) end,
 }
@@ -926,8 +1182,18 @@ local function install_panel()
   end
   local more = nw("label") { label = "", halign = "start", visible = false }
   local films_box = nw("box") { orientation = "vertical", table.unpack(film_buttons) }
+  local export = row({ "Export for print" })
+  by_label["Export for print"].tooltip = 'Exports the selected photos using the "Fotobuch" or "Fotobuch (neu)" presets'
+  -- its name lets the CSS rule photoflow setup puts into darktable's user.css colour it
+  local warning = nw("label") { label = "", halign = "start", visible = false,
+    name = "photoflow-warning" }
+  local warning_ok = nw("button") { label = "OK", visible = false,
+    tooltip = "The warning above has been read: remove it",
+    clicked_callback = function() M.dismiss_warning() end }
   local panel = nw("box") {
     orientation = "vertical",
+    warning,
+    warning_ok,
     header,
     steps_box,
     whole,
@@ -945,6 +1211,8 @@ local function install_panel()
     nw("section_label") { label = "other film rolls with open steps" },
     films_box,
     more,
+    nw("section_label") { label = "export" },
+    export,
   }
 
   function M.refresh()
@@ -969,6 +1237,10 @@ local function install_panel()
     for _, img in ipairs(film_images(M.folder)) do
       if has_tag(img, LEFT_OUT) then take_back.visible = true; break end
     end
+    local w = M.warning()
+    warning.visible = w ~= ""
+    warning_ok.visible = w ~= ""
+    warning.label = w ~= "" and ("⚠ " .. wrap(w, 44)) or ""
     header.label = folder .. ": " .. state
     for i, b in ipairs(step_buttons) do
       local s = steps[i]
@@ -1036,6 +1308,8 @@ end
 M.watching = true
 dt.control.dispatch(function()
   local last
+  -- not while darktable shows its window for the first time: a refresh then crashed it (US-16)
+  dt.control.sleep(5000)
   while M.watching and not dt.control.ending do
     dt.control.sleep(333)
     if M.refresh and not M.applying and os.time() >= (M.quiet_until or 0)

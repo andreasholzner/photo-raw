@@ -68,7 +68,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-13](#us-13--stitch-panoramas)                               | ✅     | Stitch panoramas                               | [Panoramas](#panoramas)                         |
 | [US-14](#us-14--to-do-panel-in-darktable)                       | ✅     | To-do panel in darktable                       | [darktable integration](#darktable-integration) |
 | [US-15](#us-15--status-across-the-collection)                   | ✅     | Status across the collection                   | [darktable integration](#darktable-integration) |
-| [US-16](#us-16--optional-export-step)                           | 📋     | Optional export step                           | [darktable integration](#darktable-integration) |
+| [US-16](#us-16--optional-export-step)                           | ✅     | Optional export step                           | [darktable integration](#darktable-integration) |
 | [US-17](#us-17--installation-on-the-owners-machine)             | ✅     | Installation on the owner's machine            | [darktable integration](#darktable-integration) |
 | [US-18](#us-18--aurora-base-pipeline)                           | ✅     | Aurora base pipeline                           | [Foundation](#foundation)                       |
 | [US-19](#us-19--own-edits-recognised-after-a-darktable-upgrade) | 🚫     | Own edits recognised after a darktable upgrade | [Automatic editing](#automatic-editing)         |
@@ -406,16 +406,21 @@ listing in the terminal is US-25.
 
 ### US-16 — Optional export step
 
-**Planned 📋** — As the owner, I export a finished folder with the right print preset without
+**Done ✅** — As the owner, I export a finished folder with the right print preset without
 having to know which edits already contain sharpening.
 
-**Acceptance criteria:** Exporting is an open step in the panel (optional, like the rest of the
-folder's steps). Its export action picks the preset per photo: "Fotobuch (neu)" for edits without
-sharpening, the old "Fotobuch" for edits that contain sharpening. A manual export with the new print
-style of a photo that already contains sharpening triggers a warning in darktable.
+**Acceptance criteria:** [us-16-optional-export-step.feature](../features/us-16-optional-export-step.feature).
+Not executable: the button and the warning used in darktable, checked by the owner.
 
-**Notes:** Whether the Lua layer can see the selected export style during a manual export is
-still to be checked.
+**Notes:** Not an open step: a button for the selected photos (owner, 2026-11-28). An edit sharpens
+when the sharpen module or highpass is switched on in its history. The presets are used as saved
+(target folder, unique file names). A manual export is only seen after each photo is written,
+and the style comes from the export module's setting at that moment, so the warning can be
+wrong or missing if the export module is changed during an export. The warning stays in the panel
+until dismissed, as darktable's own messages vanish after a few seconds; while the button exports,
+the lighttable shows only the photos being exported, so a hovered photo can't change what is
+exported (owner's manual test, 2026-11-28). The warning is dark red (#af1628): photoflow setup
+adds the rule to darktable's user.css and switches on reading it (owner, 2026-11-29).
 
 ### US-17 — Installation on the owner's machine
 

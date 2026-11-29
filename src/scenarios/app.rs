@@ -116,7 +116,7 @@ impl App {
                 "darktable is set to never write sidecar files, which photoflow relies on (preferences → storage → write sidecar file for each image)"
             );
         }
-        std::fs::write(config.join("darktablerc"), without_welcome_screen(&rc))?;
+        std::fs::write(config.join("darktablerc"), for_selftest(&rc))?;
         if owner.join("data.db").is_file() {
             std::fs::copy(owner.join("data.db"), config.join("data.db"))?;
             // photoflow's styles come in through the script's import at the start (US-17)
@@ -615,6 +615,15 @@ impl Driver for App {
         Ok(started)
     }
 
+    fn export(&mut self, action: &str, arg: &str) -> Result<String> {
+        self.lighttable()?;
+        let out = self.call(&["export", action, arg])?;
+        if action == "button" && !out.is_empty() {
+            bail!("photoflow's darktable script: {out}");
+        }
+        Ok(out)
+    }
+
     fn pano(&mut self, action: &str) -> Result<()> {
         self.lighttable()?;
         self.call(&["pano", action])?;
@@ -870,14 +879,21 @@ fn copy_dir(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The private configuration starts with a new library, for which darktable shows its welcome
-/// dialog; it isn't needed for an unattended run.
-fn without_welcome_screen(rc: &str) -> String {
+/// The owner's darktablerc for the self-test's darktable. The private configuration starts with a
+/// new library, for which darktable shows its welcome dialog; it isn't needed for an unattended
+/// run. darktable acts on the selected photos only: on the virtual screen the mouse pointer rests over the
+/// thumbnails, and with the owner's "prioritize the hovered image" darktable would act on the
+/// photo under it (journal 2026-11-28, US-16).
+fn for_selftest(rc: &str) -> String {
     let mut out: Vec<&str> = rc
         .lines()
-        .filter(|l| !l.starts_with("ui/show_welcome_screen="))
+        .filter(|l| {
+            !l.starts_with("ui/show_welcome_screen=")
+                && !l.starts_with("plugins/lighttable/act_on=")
+        })
         .collect();
     out.push("ui/show_welcome_screen=FALSE");
+    out.push("plugins/lighttable/act_on=FALSE");
     out.join("\n") + "\n"
 }
 
@@ -886,8 +902,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn welcome_screen_is_switched_off() {
-        let rc = without_welcome_screen("a=1\nui/show_welcome_screen=TRUE\nb=2\n");
-        assert_eq!(rc, "a=1\nb=2\nui/show_welcome_screen=FALSE\n");
+    fn welcome_screen_and_hover_are_switched_off() {
+        let rc =
+            for_selftest("a=1\nui/show_welcome_screen=TRUE\nplugins/lighttable/act_on=TRUE\nb=2\n");
+        assert_eq!(
+            rc,
+            "a=1\nb=2\nui/show_welcome_screen=FALSE\nplugins/lighttable/act_on=FALSE\n"
+        );
     }
 }

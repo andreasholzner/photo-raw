@@ -64,6 +64,10 @@ pub const FEATURES: &[(&str, &str)] = &[
         include_str!("../../features/us-25-status-in-the-terminal.feature"),
     ),
     (
+        "us-16-optional-export-step.feature",
+        include_str!("../../features/us-16-optional-export-step.feature"),
+    ),
+    (
         "us-17-installation-on-the-owners-machine.feature",
         include_str!("../../features/us-17-installation-on-the-owners-machine.feature"),
     ),
@@ -134,6 +138,13 @@ pub trait Driver: Send {
     /// A command of the to-do panel, as photoflow's script carries it out: "show <photo>",
     /// "choose <step>", "press <button>", "summary", "started" (only against darktable).
     fn todo(&mut self, action: &str, arg: &str) -> Result<String>;
+    // US-16
+    /// Exporting, as photoflow's script and darktable do it (only against darktable): "button
+    /// <label>" presses the panel's button for the selected photos and waits for the export;
+    /// "manual <preset>" exports them with darktable's export module and waits for the script's
+    /// check; "last" (the button's last export: "<raw>\t<preset>\t<style>\t<file>" lines),
+    /// "warnings" ("<count>\t<last message>"), "style" (the export module's style).
+    fn export(&mut self, action: &str, arg: &str) -> Result<String>;
     // US-17
     /// What darktable got from photoflow setup: "styles" (all style names, separated by \x1f),
     /// "before" (the styles before the script imported photoflow's), "imported", "program" (the
@@ -239,6 +250,10 @@ pub struct ScenarioWorld {
     setup_dir: Option<PathBuf>,
     /// US-13: the panorama's file before the scenario's action.
     picture: Option<Vec<u8>>,
+    /// US-16: an edit, the preset chosen for it, and the warnings shown before the action.
+    export_edit: Option<crate::sidecar::History>,
+    export_preset: Option<&'static str>,
+    warnings_before: u32,
     driver: Arc<Mutex<dyn Driver>>,
 }
 
@@ -275,6 +290,9 @@ impl ScenarioWorld {
             status: None,
             setup_dir: None,
             picture: None,
+            export_edit: None,
+            export_preset: None,
+            warnings_before: 0,
             shots: Vec::new(),
             proposal_sizes: None,
             skyline: None,
@@ -436,6 +454,14 @@ pub fn manual_checks() -> Vec<String> {
             .scenarios
             .iter()
             .chain(f.rules.iter().flat_map(|r| r.scenarios.iter()));
+        // a rule that is checked by hand as a whole
+        for r in f
+            .rules
+            .iter()
+            .filter(|r| tagged(&r.tags, "manual") && !tagged(&r.tags, "wip"))
+        {
+            out.push(format!("{}: {}", f.name, r.name));
+        }
         for sc in scenarios {
             if tagged(&sc.tags, "wip") {
                 continue;
@@ -2146,9 +2172,12 @@ fn panel_shows(w: &mut ScenarioWorld, want: String) {
 
 #[then(expr = "only the buttons {string} can be pressed")]
 fn only_buttons(w: &mut ScenarioWorld, want: String) {
-    let mut want: Vec<&str> = want.split(", ").collect();
-    want.sort();
-    assert_eq!(buttons(w).1, want.join(", "));
+    let sorted = |list: &str| {
+        let mut v: Vec<String> = list.split(", ").map(str::to_string).collect();
+        v.sort();
+        v.join(", ")
+    };
+    assert_eq!(sorted(&buttons(w).1), sorted(&want));
 }
 
 #[when(expr = "I select it and press {string}")]
@@ -2663,6 +2692,47 @@ fn styles_next_to_script(w: &mut ScenarioWorld) {
     }
 }
 
+const MY_CSS: &str = "/* mine */\nlabel { font-weight: bold; }\n";
+
+fn user_css(w: &mut ScenarioWorld) -> String {
+    std::fs::read_to_string(setup_dir(w).join("user.css")).unwrap_or_default()
+}
+
+#[given("a darktable configuration whose user.css has my own rule")]
+fn dt_config_with_css(w: &mut ScenarioWorld) {
+    let d = setup_dir(w);
+    std::fs::write(d.join("user.css"), MY_CSS).unwrap();
+    std::fs::write(d.join("darktablerc-common"), "themes/usercss=FALSE\n").unwrap();
+}
+
+#[then("user.css still has my rule")]
+fn css_keeps_mine(w: &mut ScenarioWorld) {
+    let css = user_css(w);
+    assert!(css.starts_with(MY_CSS), "user.css:\n{css}");
+}
+
+#[then(expr = "it colours photoflow's warning {string} once")]
+fn css_colours_warning(w: &mut ScenarioWorld, colour: String) {
+    let css = user_css(w);
+    let rule = format!("#photoflow-warning {{ color: {colour}; }}");
+    assert_eq!(css.matches(&rule).count(), 1, "user.css:\n{css}");
+    assert_eq!(
+        css.matches("#photoflow-warning").count(),
+        1,
+        "user.css:\n{css}"
+    );
+}
+
+#[then("darktable's preference to read user.css is on")]
+fn usercss_on(w: &mut ScenarioWorld) {
+    let rc = std::fs::read_to_string(setup_dir(w).join("darktablerc-common")).unwrap();
+    let lines: Vec<&str> = rc
+        .lines()
+        .filter(|l| l.starts_with("themes/usercss="))
+        .collect();
+    assert_eq!(lines, ["themes/usercss=TRUE"], "darktablerc-common:\n{rc}");
+}
+
 #[then("the script is the one built into the program")]
 fn script_is_current(w: &mut ScenarioWorld) {
     let script = std::fs::read_to_string(setup_dir(w).join("lua/photoflow.lua")).unwrap();
@@ -2737,4 +2807,153 @@ fn edit_has_lens_preset(w: &mut ScenarioWorld, name: String) {
         ours.params,
         crate::sidecar::decode(preset.get("params")).unwrap()
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// US-16 — Optional export step
+// ---------------------------------------------------------------------------------------------
+
+/// A sidecar whose history has `modules`: "sharpen", "highpass", "neither" or
+/// "<module>, switched off".
+fn sidecar_with(modules: &str) -> String {
+    let (op, on) = match modules.split_once(", ") {
+        Some((op, "switched off")) => (op, false),
+        Some(_) => panic!("unknown modules {modules:?}"),
+        None if modules == "neither" => ("exposure", true),
+        None => (modules, true),
+    };
+    format!(
+        r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:darktable="http://darktable.sf.net/" darktable:history_end="1"><darktable:history><rdf:Seq><rdf:li darktable:num="0" darktable:operation="{op}" darktable:enabled="{}" darktable:modversion="1" darktable:params="00" darktable:multi_name="" darktable:multi_priority="0" darktable:blendop_version="14" darktable:blendop_params="00"/></rdf:Seq></darktable:history></rdf:Description></rdf:RDF></x:xmpmeta>"#,
+        u8::from(on)
+    )
+}
+
+#[given(regex = r"^a photo whose edit has (.+) switched on$")]
+fn edit_with_modules(w: &mut ScenarioWorld, modules: String) {
+    w.export_edit = Some(crate::sidecar::parse(&sidecar_with(&modules)).expect("the sidecar"));
+}
+
+#[when("the export preset is chosen for it")]
+fn choose_export_preset(w: &mut ScenarioWorld) {
+    w.export_preset = Some(crate::export::preset(
+        w.export_edit.as_ref().expect("an edit"),
+    ));
+}
+
+#[then(expr = "it is {string}")]
+fn export_preset_is(w: &mut ScenarioWorld, preset: String) {
+    assert_eq!(w.export_preset, Some(preset.as_str()));
+}
+
+/// The style each preset brings, by what the export module shows: only "Fotobuch (neu)" has the
+/// print style (US-5).
+fn has_print_style(preset: &str, style: &str) -> bool {
+    (style == "photoflow Druck v1") == (preset == crate::export::NEW_PRESET)
+}
+
+/// Gives the photos an edit that sharpens: the print style, which has sharpen "mehr schärfen".
+fn sharpen_edits(w: &mut ScenarioWorld, photos: &[PathBuf]) {
+    for p in photos {
+        w.with("use the photo", |d| d.use_photo(p));
+        w.with("apply a style with sharpening", |d| {
+            d.apply_style_in_lighttable()
+        });
+    }
+}
+
+fn warnings(w: &mut ScenarioWorld) -> (u32, String) {
+    let text = w.with("read the warnings", |d| d.export("warnings", ""));
+    let (n, msg) = text.split_once('\t').unwrap_or((&text, ""));
+    (n.parse().expect("a count"), msg.to_string())
+}
+
+fn press_export(w: &mut ScenarioWorld, button: &str) {
+    let photos = w.folder.clone();
+    w.with("select", |d| d.select(&photos));
+    w.warnings_before = warnings(w).0;
+    w.with("press the button", |d| d.export("button", button));
+}
+
+#[given("a folder with one photo whose edit sharpens and one whose edit doesn't")]
+fn folder_old_and_new(w: &mut ScenarioWorld) {
+    w.folder = w.with("import a folder without the tool", |d| d.old_folder(2));
+    let first = w.folder[..1].to_vec();
+    sharpen_edits(w, &first);
+}
+
+#[given("two photos whose edits sharpen")]
+fn two_sharpened(w: &mut ScenarioWorld) {
+    w.folder = w.with("import a folder without the tool", |d| d.old_folder(2));
+    let photos = w.folder.clone();
+    sharpen_edits(w, &photos);
+}
+
+#[given("a photo whose edit sharpens")]
+fn one_sharpened(w: &mut ScenarioWorld) {
+    w.folder = w.with("import a folder without the tool", |d| d.old_folder(1));
+    let photos = w.folder.clone();
+    sharpen_edits(w, &photos);
+}
+
+#[when(expr = "I select both and press {string}")]
+fn select_both_and_press(w: &mut ScenarioWorld, button: String) {
+    press_export(w, &button);
+}
+
+#[when(expr = "I press {string}")]
+fn press_for_print(w: &mut ScenarioWorld, button: String) {
+    press_export(w, &button);
+}
+
+#[then(expr = "the first is exported with {string} and the second with {string}")]
+fn exported_with(w: &mut ScenarioWorld, first: String, second: String) {
+    let text = w.with("read the last export", |d| d.export("last", ""));
+    for (photo, preset) in w.folder.iter().zip([first, second]) {
+        let raw = photo.to_string_lossy();
+        let line = text
+            .lines()
+            .find(|l| l.split('\t').next() == Some(&raw))
+            .unwrap_or_else(|| panic!("{raw} wasn't exported: {text:?}"));
+        let f: Vec<&str> = line.split('\t').collect();
+        assert_eq!(f[1], preset, "{raw}");
+        assert!(
+            has_print_style(&preset, f[2]),
+            "{raw} exported with style {:?}",
+            f[2]
+        );
+        assert!(Path::new(f[3]).is_file(), "no exported file {}", f[3]);
+    }
+}
+
+#[then(expr = "the export module shows {string}")]
+fn export_module_shows(w: &mut ScenarioWorld, preset: String) {
+    let style = w.with("read the export style", |d| d.export("style", ""));
+    assert!(
+        has_print_style(&preset, &style),
+        "the export module's style is {style:?}"
+    );
+}
+
+#[when(expr = "I export them with {string}")]
+fn export_manually(w: &mut ScenarioWorld, preset: String) {
+    let photos = w.folder.clone();
+    w.with("select", |d| d.select(&photos));
+    w.warnings_before = warnings(w).0;
+    w.with("export with darktable", |d| d.export("manual", &preset));
+}
+
+#[then("darktable shows one message naming both photos")]
+fn one_message_both(w: &mut ScenarioWorld) {
+    let (n, msg) = warnings(w);
+    assert_eq!(n, w.warnings_before + 1, "warnings shown: {msg:?}");
+    for p in &w.folder {
+        let stem = p.file_stem().unwrap().to_string_lossy();
+        assert!(msg.contains(&*stem), "{stem} not in {msg:?}");
+    }
+}
+
+#[then("darktable shows no warning")]
+fn no_warning(w: &mut ScenarioWorld) {
+    let (n, msg) = warnings(w);
+    assert_eq!(n, w.warnings_before, "a warning was shown: {msg:?}");
 }

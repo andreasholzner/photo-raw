@@ -198,6 +198,58 @@ function commands.todo(action, arg)
   error("unknown to-do action " .. tostring(action))
 end
 
+-- US-16: exporting. "button <label>" presses the panel's button and waits until its export has
+-- finished (returns the script's error, if any); "manual <preset>" exports the selected photos
+-- with darktable's export module, as the owner would, and waits until the script has checked
+-- them; "last", "warnings", "style".
+local function export_style()
+  return dt.preferences.read("darktable", "plugins/lighttable/export/style", "string")
+end
+
+-- a full-size export takes up to a minute per photo here: allow 20 minutes
+local function wait_until(done, what)
+  for _ = 1, 2400 do
+    if done() then return end
+    dt.control.sleep(500)
+  end
+  error(what .. " didn't finish within 20 minutes")
+end
+
+function commands.export(action, arg)
+  if action == "button" then
+    local runs = photoflow.export_runs
+    photoflow.last_error = nil
+    photoflow.press(arg)
+    wait_until(function() return photoflow.export_runs > runs and not photoflow.exporting end,
+      "the export for print")
+    local err = photoflow.last_error or ""
+    photoflow.last_error = nil
+    return err
+  elseif action == "manual" then
+    local n = #dt.gui.selection()
+    if n == 0 then error("nothing selected") end
+    dt.gui.action("lib/export/preset/" .. arg, 0, "", "activate", 1.0)
+    dt.control.sleep(500)
+    local checks, written = photoflow.export_checks, 0
+    pcall(dt.destroy_event, "photoflow_selftest_export", "intermediate-export-image")
+    dt.register_event("photoflow_selftest_export", "intermediate-export-image", function() written = written + 1 end)
+    dt.gui.action("lib/export/start export", 0, "", "activate", 1.0)
+    -- the script's check starts with the first photo written and ends after the last
+    wait_until(function()
+      return written >= n and (photoflow.export_checks > checks or export_style() ~= "photoflow Druck v1")
+    end, "the manual export")
+    dt.destroy_event("photoflow_selftest_export", "intermediate-export-image")
+    return ""
+  elseif action == "last" then
+    return table.concat(photoflow.last_export, "\n")
+  elseif action == "warnings" then
+    return tostring(photoflow.warnings) .. "\t" .. (photoflow.last_warning or "")
+  elseif action == "style" then
+    return export_style()
+  end
+  error("unknown export action " .. tostring(action))
+end
+
 -- US-8: rating and red colour label of a photo ("<rating>\t0|1")
 function commands.meta(path, rating, red)
   local img = image(path)

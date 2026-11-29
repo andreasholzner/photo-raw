@@ -40,4 +40,4 @@ Feature: US-13 — Stitch panoramas
       And the first panorama is unchanged
       When I select the first panorama
       Then the panel shows "selected: panorama · day look"
-      And only the buttons "process again" can be pressed
+      And only the buttons "process again, Export for print" can be pressed
