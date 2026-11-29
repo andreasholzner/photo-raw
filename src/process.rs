@@ -461,6 +461,7 @@ fn decide(
     let wanted = Wanted::from(switches);
     if state == EditState::OwnEdit
         && day_edit::current(&history) == Some(wanted)
+        && !day_edit::lacks_white_balance(&history)
         && !tools.outdated(&history)
     {
         // the edit stays; a look tag that confirms it answers the snow question

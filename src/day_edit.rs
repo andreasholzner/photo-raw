@@ -147,6 +147,79 @@ fn template_order() -> Result<String> {
         .context("no order list in the day modules")
 }
 
+/// The white balance's modes "camera reference" and "as shot to reference" (darktable 5.6.1,
+/// version 4 of its parameters): both leave the white balance to a color calibration.
+const WB_TO_REFERENCE: [i32; 2] = [3, 4];
+
+/// Whether the day edit adds its color calibration "as shot in camera": when the white balance
+/// is left to one (darktable's default, also when the history has no white balance step) and the
+/// import has none of its own. Without it the photo keeps a yellow-green cast.
+fn needs_white_balance(was_active: &[Entry]) -> Result<bool> {
+    let mut steps = Vec::new();
+    for e in was_active {
+        steps.push(ActiveStep {
+            operation: e.get("operation"),
+            prio: e.prio(),
+            name: e.get("multi_name"),
+            modversion: e.get("modversion").parse().unwrap_or(0),
+            params: sidecar::decode(e.get("params"))?,
+        });
+    }
+    Ok(white_balance_left_open(&steps))
+}
+
+/// A day edit made before the tool added its color calibration, on a photo that needs it: the
+/// edit is redone.
+pub fn lacks_white_balance(history: &sidecar::History) -> bool {
+    let steps: Vec<ActiveStep> = history
+        .steps
+        .iter()
+        .map(|s| ActiveStep {
+            operation: &s.operation,
+            prio: s.multi_priority,
+            name: &s.multi_name,
+            modversion: s.modversion,
+            params: s.params.clone(),
+        })
+        .collect();
+    white_balance_left_open(&steps)
+        && !steps
+            .iter()
+            .any(|s| s.operation == "channelmixerrgb" && s.name.starts_with(OWN))
+}
+
+struct ActiveStep<'a> {
+    operation: &'a str,
+    prio: u32,
+    name: &'a str,
+    modversion: u32,
+    params: Vec<u8>,
+}
+
+fn white_balance_left_open(steps: &[ActiveStep]) -> bool {
+    let import = |s: &&ActiveStep| !s.name.starts_with(OWN);
+    if steps
+        .iter()
+        .filter(import)
+        .any(|s| s.operation == "channelmixerrgb")
+    {
+        return false;
+    }
+    match steps
+        .iter()
+        .filter(import)
+        .find(|s| s.operation == "temperature" && s.prio == 0)
+    {
+        None => true,
+        Some(wb) => match (wb.modversion, wb.params.get(16..20)) {
+            (4, Some(mode)) => {
+                WB_TO_REFERENCE.contains(&i32::from_le_bytes(mode.try_into().unwrap()))
+            }
+            _ => false,
+        },
+    }
+}
+
 /// The photo's history with the day edit appended; `ev` is the exposure in EV.
 pub fn build(sidecar_text: &str, wanted: Wanted, ev: f64) -> Result<String> {
     let p = parse(sidecar_text)?;
@@ -159,6 +232,9 @@ pub fn build(sidecar_text: &str, wanted: Wanted, ev: f64) -> Result<String> {
         Look::Agx => vec!["agx"],
         Look::Sigmoid => vec!["sigmoid", "colorbalancergb"],
     };
+    if needs_white_balance(&was_active)? {
+        steps.push("channelmixerrgb");
+    }
     steps.push("bilat");
     if wanted.dehaze {
         steps.push("diffuse");
@@ -494,5 +570,92 @@ mod tests {
         assert!(ops(&e).contains(&("bilat".into(), 0, "".into())));
         assert!(ops(&e).contains(&("bilat".into(), 1, "photoflow clarity".into())));
         assert!(e.contains("bilat,0,bilat,1"));
+    }
+
+    /// The import's white balance (darktable 5.6.1, version 4) in this mode, camera coefficients.
+    fn white_balance(mode: i32) -> String {
+        let mut p = Vec::new();
+        for v in [2.76f32, 1.0, 1.72, 0.0] {
+            p.extend_from_slice(&v.to_le_bytes());
+        }
+        p.extend_from_slice(&mode.to_le_bytes());
+        format!(
+            r#"<rdf:li darktable:num="3" darktable:operation="temperature" darktable:enabled="1" darktable:modversion="4" darktable:params="{}" darktable:multi_name="" darktable:multi_priority="0" darktable:blendop_version="14" darktable:blendop_params="00"/>
+"#,
+            sidecar::encode(&p)
+        )
+    }
+
+    fn day(x: &str) -> String {
+        let wanted = Wanted {
+            look: Look::Sigmoid,
+            dehaze: false,
+        };
+        build(
+            &x.replace("history_end=\"3\"", "history_end=\"4\""),
+            wanted,
+            1.0,
+        )
+        .unwrap()
+    }
+
+    fn calibrated(xmp: &str) -> bool {
+        sidecar::parse(xmp).unwrap().steps.iter().any(|s| {
+            s.operation == "channelmixerrgb"
+                && s.multi_name.starts_with("photoflow")
+                // illuminant "as shot in camera"
+                && s.params[120..124] == 10i32.to_le_bytes()
+        })
+    }
+
+    #[test]
+    fn a_white_balance_left_to_a_color_calibration_gets_as_shot_in_camera() {
+        // darktable's default (no step yet) and its modes "camera reference", "as shot to reference"
+        for x in [
+            import(""),
+            import(&white_balance(3)),
+            import(&white_balance(4)),
+        ] {
+            let e = day(&x);
+            assert!(calibrated(&e));
+            assert!(!lacks_white_balance(&sidecar::parse(&e).unwrap()));
+        }
+    }
+
+    #[test]
+    fn a_white_balance_set_in_its_own_module_gets_no_color_calibration() {
+        // "as shot", "user defined"
+        for mode in [0, 2] {
+            let e = day(&import(&white_balance(mode)));
+            assert!(!calibrated(&e));
+            assert!(!lacks_white_balance(&sidecar::parse(&e).unwrap()));
+        }
+    }
+
+    #[test]
+    fn the_imports_color_calibration_stays_alone() {
+        let cat = r#"<rdf:li darktable:num="3" darktable:operation="channelmixerrgb" darktable:enabled="1" darktable:modversion="3" darktable:params="00" darktable:multi_name="" darktable:multi_priority="0" darktable:blendop_version="14" darktable:blendop_params="00"/>
+"#;
+        let e = day(&import(cat));
+        assert!(!calibrated(&e));
+        assert_eq!(
+            ops(&e)
+                .iter()
+                .filter(|(o, ..)| o == "channelmixerrgb")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn an_earlier_day_edit_without_the_color_calibration_is_redone() {
+        let e = day(&import(&white_balance(4)));
+        // the same edit as the tool made it before: without the color calibration
+        let earlier = e.replace(
+            "darktable:operation=\"channelmixerrgb\" darktable:enabled=\"1\"",
+            "darktable:operation=\"channelmixerrgb\" darktable:enabled=\"0\"",
+        );
+        assert_ne!(earlier, e);
+        assert!(lacks_white_balance(&sidecar::parse(&earlier).unwrap()));
     }
 }
