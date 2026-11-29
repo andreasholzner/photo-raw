@@ -344,14 +344,16 @@ the darker target or a stronger luma denoise is better.
 **Planned 📋** — As the owner, I want to set a photo's class myself when the tool sorted it
 wrongly, so I still get the matching edit as a starting point for my own.
 
-**Notes:** One choice per photo for selected photos: day, night or aurora. Set with buttons in
-the to-do panel (US-14) and stored as a tag, like the other choices. The owner's class always wins
-over the exposure and the aurora check, and skips the measurement it replaces. Changing the class
-of a photo the tool has edited replaces the tool's edit; a photo edited by hand stays as it is
-(US-8). The answer to "day or night?" becomes one of these choices, so there is only one way to set
-a class; its existing tags still count. Removing the choice returns the photo to automatic sorting.
-Panoramas stay out: a set, not a class of one photo (US-12). Example: a diffuse aurora over almost
-the whole sky, which the aurora check (US-7) deliberately sorts as night.
+**Acceptance criteria:** [us-26-override-the-classification.feature](../features/us-26-override-the-classification.feature).
+Not executable: the buttons used with the mouse, checked by the owner in darktable.
+
+**Notes:** The question "day or night?" becomes "choose a photo classification" with the same
+buttons, so there is only one way to set a class; the scenarios of US-7 and US-14 that name it
+change with it. The selected-photo buttons get captions and tooltips naming the photos they work
+for, since there are now too many to tell apart; this replaces the "this photo:" caption of
+US-14's sky colour buttons. Panoramas stay out: a set, not a class of one photo (US-12). Snow waits for
+US-27. Example: a diffuse aurora over almost the whole sky, which the aurora check (US-7)
+deliberately sorts as night.
 
 ### US-27 — Investigate possible dedicated snow look
 
