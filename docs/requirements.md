@@ -80,6 +80,7 @@ Stories are grouped by the part of the workflow they are about; a story's ID nev
 | [US-25](#us-25--status-in-the-terminal)                         | ✅     | Status in the terminal                         | [darktable integration](#darktable-integration) |
 | [US-26](#us-26--override-the-classification)                    | 🚧     | Override the classification                    | [Automatic editing](#automatic-editing)         |
 | [US-27](#us-27--investigate-possible-dedicated-snow-look)       | ⏳     | Investigate possible dedicated snow look       | [Automatic editing](#automatic-editing)         |
+| [US-28](#us-28--progress-while-processing-and-stitching)        | 📋     | Progress while processing and stitching        | [darktable integration](#darktable-integration) |
 
 ### Maintaining this file
 
@@ -479,3 +480,16 @@ also without darktable running.
 **Notes:** Split off from US-15 (owner, 2026-11-27).
 
 **Decisions:** US-25 → ADR-0001, ADR-0002
+
+### US-28 — Progress while processing and stitching
+
+**Planned 📋** — As the owner, I want to see in darktable how far photoflow has got, so a long
+run doesn't look stuck.
+
+**Acceptance criteria:** Checked by unit tests; the bar and the panel by the owner in darktable.
+- Processing: after each photo the tool reports how many of how many are done; the progress bar
+  moves with it, and the to-do panel shows "processing photo X of N" while it runs. The
+  comparison duplicates of undecided nights, made after all photos, are one last step.
+- Stitching: the bar is named "photoflow: panorama stitching" and moves after the parts' edit,
+  after each exported part, after aligning and after stitching; with several sets each gets an
+  equal share. The steps are uneven, and that's fine.
