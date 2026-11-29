@@ -17,8 +17,8 @@ Feature: US-25 — Status in the terminal
       Given darktable's library holds these photos:
         | folder                  | photo | tags                                                      |
         | 2024-03-02 Dividalen    | 1     | photoflow\|class\|day, photoflow\|open\|check exposure     |
-        | 2024-03-02 Dividalen    | 2     | photoflow\|open\|day or night?                             |
-        | 2024-03-02 Dividalen    | 3     | photoflow\|open\|day or night?                             |
+        | 2024-03-02 Dividalen    | 2     | photoflow\|open\|choose a photo classification                             |
+        | 2024-03-02 Dividalen    | 3     | photoflow\|open\|choose a photo classification                             |
         | 2024-07-13 Lofoten      | 4     | photoflow\|class\|day                                      |
         | 2024-07-13 Lofoten      | 5     |                                                           |
         | 2025-07-22 Stetind      | 6     | photoflow\|class\|day, Reise\|Stetind                      |
@@ -29,7 +29,7 @@ Feature: US-25 — Status in the terminal
         Open steps:
           2024-03-02 Dividalen
             check exposure: 1 photo
-            day or night?: 2 photos
+            choose a photo classification: 2 photos
 
         Done:
           2024-07-13 Lofoten (1 photo not processed)
@@ -104,6 +104,6 @@ Feature: US-25 — Status in the terminal
   Rule: The status reads darktable's library also while darktable is open
 
     Scenario: Reading the library of a running darktable
-      Given a first film roll whose open step "check exposure" lists two photos and "day or night?" one
+      Given a first film roll whose open step "check exposure" lists two photos and "choose a photo classification" one
       When I run "photoflow status" on the library of the running darktable
-      Then it lists the first film roll with "check exposure: 2 photos" and "day or night?: 1 photo"
+      Then it lists the first film roll with "check exposure: 2 photos" and "choose a photo classification: 1 photo"

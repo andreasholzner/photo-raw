@@ -24,7 +24,7 @@ Feature: US-7 — Classify day, night and aurora
     Scenario: An unclear photo becomes a question
       Given a photo with scene brightness 5
       When the photos are processed
-      Then the open step "day or night?" lists the photo
+      Then the open step "choose a photo classification" lists the photo
 
   @darktable-cli
   Rule: Night photos are checked for aurora

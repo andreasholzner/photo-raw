@@ -469,6 +469,8 @@ dt.register_event(MODULE .. "_pano_reject", "shortcut", function() M.reject_set(
 -- The to-do panel (US-14). The folder is the film roll of the photos on screen; while a step is
 -- chosen the collection shows only that step's photos, so the panel remembers the folder.
 local OPEN = "photoflow|open|"
+-- the owner's class (US-26); ANSWER is the earlier answer to "day or night?", replaced by it
+local CHOSEN = "photoflow|chosen class|"
 local ANSWER = "photoflow|day or night|"
 local NIGHT_COLOUR = "photoflow|night colour|"
 local MAX_STEPS = 12
@@ -636,7 +638,7 @@ local SKY_COLOUR, SKY = "photoflow|sky colour|", "photoflow|sky|"
 local PANO_LOOK = "photoflow|panorama look|"
 local COMPARISON = "photoflow|comparison|"
 -- the owner's choices on a photo, forgotten by "process again"
-local CHOICES = { LOOK, DEHAZE, SKY_COLOUR, NIGHT_COLOUR, ANSWER }
+local CHOICES = { LOOK, DEHAZE, SKY_COLOUR, NIGHT_COLOUR, CHOSEN, ANSWER }
 
 local function tag_value(img, prefix)
   for _, t in ipairs(img:get_tags()) do
@@ -644,9 +646,9 @@ local function tag_value(img, prefix)
   end
 end
 
---- What the panel knows of a photo's edit, from its tags: { kind =, look =, dehaze =, sky = };
---- kind is the class ("day", "night", "aurora"), "comparison duplicate", "edited by hand",
---- "left alone: <why>", "open step" or "not processed".
+--- What the panel knows of a photo's edit, from its tags: { kind =, chosen =, look =, dehaze =,
+--- sky = }; kind is the class ("day", "night", "aurora"), "comparison duplicate", "edited by hand",
+--- "left alone: <why>", "open step" or "not processed"; chosen is the owner's class (US-26).
 function M.photo_state(img)
   local st = {}
   local left, class = tag_value(img, "photoflow|left alone|"), tag_value(img, "photoflow|class|")
@@ -656,6 +658,7 @@ function M.photo_state(img)
   elseif class then st.kind = class
   elseif tag_value(img, OPEN) then st.kind = "open step"
   else st.kind = "not processed" end
+  st.chosen = tag_value(img, CHOSEN)
   if st.kind == "day" then
     st.look = tag_value(img, LOOK) == "sigmoid" and "sigmoid" or "AgX"
     st.dehaze = (has_tag(img, DEHAZE .. "on") and not has_tag(img, DEHAZE .. "off")) and "dehaze on"
@@ -691,6 +694,26 @@ local SWITCHES = {
   ["my style"] = { "pano", "my style", "panorama", PANO_LOOK .. "my style" },
 }
 
+-- US-26: the classes the owner can choose
+local CLASSES = { "day", "night", "aurora" }
+
+-- the tooltips of the buttons for the selected photos: which photos each one works for (US-26)
+M.tooltips = {
+  ["day"] = "Sorts the selected photos as day photos",
+  ["night"] = "Sorts the selected photos as night photos without aurora",
+  ["aurora"] = "Sorts the selected photos as aurora photos",
+  ["AgX"] = "Only for day photos: edits them in AgX",
+  ["sigmoid"] = "Only for day photos: edits them in sigmoid",
+  ["dehaze on"] = "Only for day photos: adds dehaze",
+  ["dehaze off"] = "Only for day photos: removes dehaze",
+  ["neutral sky"] = "Only for aurora photos: gives them a neutral blue sky",
+  ["violet sky"] = "Only for aurora photos: gives them a blue-violet sky",
+  ["day look"] = "Only for panoramas: stitches them again in the day look",
+  ["my style"] = "Only for panoramas: stitches them again in my style",
+  ["mark and stitch"] = "Marks the selected photos as one panorama set and stitches it",
+  ["process again"] = "Edits the selected photos from scratch, forgetting their choices",
+}
+
 --- For the selected `images`: which buttons can change something (label → true/false), and the
 --- line "selected: …" with their state.
 function M.selection_state(images)
@@ -698,6 +721,16 @@ function M.selection_state(images)
   for i, img in ipairs(images) do states[i] = M.photo_state(img) end
   local active = { ["process again"] = #images > 0, ["mark and stitch"] = #images > 1,
     ["Export for print"] = #images > 0 }
+  -- US-26: a class button for photos the tool may edit that don't have that class yet
+  local FIXED = { ["comparison duplicate"] = true, ["edited by hand"] = true }
+  for _, class in ipairs(CLASSES) do
+    active[class] = false
+    for _, st in ipairs(states) do
+      if not FIXED[st.kind] and not has_prefix(st.kind, "panorama") and st.kind ~= class then
+        active[class] = true; break
+      end
+    end
+  end
   for label, sw in pairs(SWITCHES) do
     active[label] = false
     for _, st in ipairs(states) do
@@ -713,6 +746,7 @@ function M.selection_state(images)
     local count, order = {}, {}
     for _, st in ipairs(states) do
       local v = st[key]
+      if key == "kind" and st.chosen == v then v = v .. " (chosen)" end
       if v then
         if not count[v] then count[v] = 0; order[#order + 1] = v end
         count[v] = count[v] + 1
@@ -991,11 +1025,19 @@ dt.register_event(MODULE .. "_export", "intermediate-export-image", function(_, 
   manual.last = os.time()
 end)
 
+-- US-26: the owner's class replaces an earlier one and the earlier answer to "day or night?"
+local function choose_class(images, class)
+  for _, img in ipairs(images) do detach_prefix(img, ANSWER) end
+  retag(images, CHOSEN, class)
+  M.process(images)
+end
+
 --- The panel's buttons, by label: each acts on the selected photos.
 M.buttons = {
   ["done"] = function(images) if M.chosen then done(images, M.chosen) end end,
-  ["day"] = function(images) retag(images, ANSWER, "day"); M.process(images) end,
-  ["night"] = function(images) retag(images, ANSWER, "night"); M.process(images) end,
+  ["day"] = function(images) choose_class(images, "day") end,
+  ["night"] = function(images) choose_class(images, "night") end,
+  ["aurora"] = function(images) choose_class(images, "aurora") end,
   ["neutral"] = function(images) choose_night_colour(images, "neutral") end,
   ["violet"] = function(images) choose_night_colour(images, "violet") end,
   ["next set"] = function() M.select_next_proposal() end,
@@ -1027,6 +1069,8 @@ M.buttons = {
 
 -- which button groups a step shows besides the ones for any selection
 local STEP_GROUPS = {
+  ["choose a photo classification"] = "answer",
+  -- the question's name before US-26, on photos not processed since
   ["day or night?"] = "answer",
   ["sky colour: neutral or violet?"] = "colour",
   ["panorama sets to confirm"] = "panorama",
@@ -1155,19 +1199,28 @@ local function install_panel()
   local take_back = nw("button") { label = "take this film roll back in", visible = false,
     clicked_callback = function() M.leave_out(false) end }
   local by_label = {}
+  -- the rows of buttons for the selected photos: { caption =, labels = } (US-26)
+  M.rows = {}
   -- a row of buttons, after a `caption` if there is one
   local function row(labels, caption)
     local box = nw("box") { orientation = "horizontal" }
     if caption then box[1] = nw("label") { label = caption, halign = "start" } end
     for _, l in ipairs(labels) do
-      by_label[l] = nw("button") { label = l, clicked_callback = function() M.press(l) end }
+      by_label[l] = nw("button") { label = l, tooltip = M.tooltips[l],
+        clicked_callback = function() M.press(l) end }
       box[#box + 1] = by_label[l]
     end
     return box
   end
+  local function selected_row(labels, caption)
+    M.rows[#M.rows + 1] = { caption = caption or "", labels = labels }
+    return row(labels, caption)
+  end
   local selected_line = nw("label") { label = "", halign = "start", ellipsize = "end" }
   local groups = {
-    answer = row({ "day", "night" }),
+    -- answered with the class buttons of the selected photos (US-26)
+    answer = nw("box") { orientation = "horizontal",
+      nw("label") { label = "answer with a class button below", halign = "start" } },
     colour = row({ "neutral", "violet" }, "this night:"),
     panorama = row({ "next set", "confirm and stitch", "not a panorama" }),
     done = row({ "done" }),
@@ -1203,11 +1256,12 @@ local function install_panel()
     groups.answer, groups.colour, groups.panorama, groups.done,
     nw("section_label") { label = "selected photos" },
     selected_line,
-    row({ "AgX", "sigmoid" }),
-    row({ "dehaze on", "dehaze off" }),
-    row({ "neutral sky", "violet sky" }, "this photo:"),
-    row({ "day look", "my style" }),
-    row({ "mark and stitch", "process again" }),
+    selected_row({ "day", "night", "aurora" }, "class:"),
+    selected_row({ "AgX", "sigmoid" }, "day photos:"),
+    selected_row({ "dehaze on", "dehaze off" }, "day photos:"),
+    selected_row({ "neutral sky", "violet sky" }, "aurora photos:"),
+    selected_row({ "day look", "my style" }, "panoramas:"),
+    selected_row({ "mark and stitch", "process again" }),
     nw("section_label") { label = "other film rolls with open steps" },
     films_box,
     more,

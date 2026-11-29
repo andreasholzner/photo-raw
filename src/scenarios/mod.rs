@@ -79,6 +79,10 @@ pub const FEATURES: &[(&str, &str)] = &[
         "us-23-horizon-line-per-photo.feature",
         include_str!("../../features/us-23-horizon-line-per-photo.feature"),
     ),
+    (
+        "us-26-override-the-classification.feature",
+        include_str!("../../features/us-26-override-the-classification.feature"),
+    ),
 ];
 
 /// A change the owner makes in the darkroom.
@@ -240,6 +244,9 @@ pub struct ScenarioWorld {
     /// US-14: the owner's answer tags, and what the to-do panel showed.
     answer_tags: Vec<String>,
     todo_summary: Option<String>,
+    /// US-26: whether the made-up check render shows aurora, and whether it was rendered.
+    check_shows_aurora: Option<bool>,
+    checked: bool,
     /// US-15: the scenario's film rolls (first, second, third).
     rolls: Vec<Vec<PathBuf>>,
     /// US-25: the library's rows (folder, photo, tag) and the printed status.
@@ -284,6 +291,8 @@ impl ScenarioWorld {
             edits_before: Vec::new(),
             answer_tags: Vec::new(),
             todo_summary: None,
+            check_shows_aurora: None,
+            checked: false,
             rolls: Vec::new(),
             library_rows: Vec::new(),
             cutoff: None,
@@ -600,7 +609,12 @@ fn processed(w: &mut ScenarioWorld) {
     let exposure = w.exposure.expect("a photo");
     let photo = w.photo.clone();
     let answer = classify::answer(&w.answer_tags);
+    let (made_up, checked) = (w.check_shows_aurora, &mut w.checked);
     let class = classify::classify(&exposure, answer, || {
+        *checked = true;
+        if let Some(aurora) = made_up {
+            return Ok(check_render(aurora));
+        }
         let ctx = CLI.lock().unwrap().clone();
         match (ctx, photo) {
             (Some(ctx), Some(raw)) => ctx.check.render(&raw),
@@ -632,6 +646,125 @@ fn open_step_lists(w: &mut ScenarioWorld, name: String) {
         Some(Class::Ask(q)) => assert_eq!(q.open_step(), name),
         other => panic!("no open step for the photo: {other:?}"),
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// US-26 — Override the classification
+// ---------------------------------------------------------------------------------------------
+
+/// A made-up check render: a grey sky, with aurora in it columns of green blocks.
+fn check_render(aurora: bool) -> crate::aurora::Image {
+    let (width, height) = (300, 200);
+    let mut rgb = Vec::with_capacity(width * height * 3);
+    for _ in 0..height {
+        for x in 0..width {
+            let green = aurora && (x / 10) % 2 == 0;
+            rgb.extend(if green {
+                [0.05, 0.2, 0.05]
+            } else {
+                [0.1, 0.1, 0.1]
+            });
+        }
+    }
+    let img = crate::aurora::Image { width, height, rgb };
+    assert_eq!(
+        crate::aurora::has_aurora(&img),
+        aurora,
+        "the made-up check render"
+    );
+    img
+}
+
+#[given(
+    regex = r"^a photo with scene brightness (-?[\d.]+) whose check render shows (no )?aurora$"
+)]
+fn photo_with_check(w: &mut ScenarioWorld, ev: String, no: String) {
+    photo_with_brightness(w, ev.parse().unwrap());
+    w.check_shows_aurora = Some(no.is_empty());
+}
+
+#[given(expr = "it is tagged {string}")]
+fn it_is_tagged(w: &mut ScenarioWorld, tags: String) {
+    w.answer_tags = tags.split('+').map(str::to_string).collect();
+}
+
+#[then(expr = "its class is {word}")]
+fn its_class_is(w: &mut ScenarioWorld, class: String) {
+    let want = match class.as_str() {
+        "day" => Class::Day,
+        "night" => Class::Night,
+        "aurora" => Class::Aurora,
+        other => panic!("unknown class {other}"),
+    };
+    assert_eq!(w.class, Some(want));
+}
+
+#[then("no aurora check has been made")]
+fn no_check(w: &mut ScenarioWorld) {
+    assert!(!w.checked, "the check render was made");
+}
+
+#[when(expr = "I tag it {string} and {string} and start the tool on it")]
+fn tag_two_and_start(w: &mut ScenarioWorld, a: String, b: String) {
+    w.with("tag", |d| d.tag(&a));
+    w.with("tag", |d| d.tag(&b));
+    start_tool(w);
+}
+
+#[then(expr = "of the class buttons only {string} can be pressed")]
+fn only_class_buttons(w: &mut ScenarioWorld, want: String) {
+    let active: Vec<String> = buttons(w)
+        .1
+        .split(", ")
+        .filter(|b| ["day", "night", "aurora"].contains(b))
+        .map(str::to_string)
+        .collect();
+    let mut want: Vec<String> = want
+        .split(", ")
+        .filter(|b| !b.is_empty())
+        .map(str::to_string)
+        .collect();
+    want.sort();
+    let mut active = active;
+    active.sort();
+    assert_eq!(active, want);
+}
+
+#[then(expr = "the buttons {string} are in one row after {string}")]
+fn buttons_in_row(w: &mut ScenarioWorld, labels: String, caption: String) {
+    let rows = w.with("read the rows", |d| d.todo("rows", ""));
+    let want = format!("{caption}\t{labels}");
+    assert!(
+        rows.lines().any(|r| r == want),
+        "no row {want:?} in:\n{rows}"
+    );
+}
+
+#[when(expr = "I point at the button {string} in the to-do panel")]
+fn point_at(w: &mut ScenarioWorld, button: String) {
+    w.todo_summary = Some(w.with("read the tooltip", |d| d.todo("tooltip", &button)));
+}
+
+#[then(expr = "its tooltip says {string}")]
+fn tooltip_says(w: &mut ScenarioWorld, want: String) {
+    assert_eq!(w.todo_summary.as_deref(), Some(want.as_str()));
+}
+
+#[then(expr = "the first photo carries the tag {string}")]
+fn first_carries_tag(w: &mut ScenarioWorld, tag: String) {
+    let first = w.folder[0].clone();
+    let tags = w.with("read tags", |d| d.tags_of(&first));
+    assert!(tags.contains(&tag), "no {tag} on the first photo: {tags:?}");
+}
+
+#[then(expr = "the first photo doesn't carry the tag {string}")]
+fn first_doesnt_carry(w: &mut ScenarioWorld, tag: String) {
+    let first = w.folder[0].clone();
+    let tags = w.with("read tags", |d| d.tags_of(&first));
+    assert!(
+        !tags.contains(&tag),
+        "{tag} still on the first photo: {tags:?}"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2342,24 +2475,6 @@ fn handed_night_colour(w: &mut ScenarioWorld) {
 fn started_all(w: &mut ScenarioWorld) {
     let f = w.folder.clone();
     started_on(w, &f);
-}
-
-#[given(expr = "I answered {string}")]
-fn answered(w: &mut ScenarioWorld, answer: String) {
-    w.answer_tags = answer
-        .split('+')
-        .map(|a| format!("{}{a}", classify::ANSWER_TAG))
-        .collect();
-}
-
-#[then(expr = "it is classified as {}")]
-fn classified_as(w: &mut ScenarioWorld, what: String) {
-    let want = match what.as_str() {
-        "a day photo" => Class::Day,
-        "the question \"day or night?\"" => Class::Ask(classify::Question::DayOrNight),
-        other => panic!("unknown class {other}"),
-    };
-    assert_eq!(w.class, Some(want));
 }
 
 // ---------------------------------------------------------------------------------------------

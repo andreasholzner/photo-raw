@@ -10,7 +10,7 @@ Feature: US-15 — Status across the collection
   Rule: The panel lists the other film rolls with open steps
 
     Background:
-      Given a first film roll whose open step "check exposure" lists two photos and "day or night?" one
+      Given a first film roll whose open step "check exposure" lists two photos and "choose a photo classification" one
       And a second film roll whose open step "panorama sets to confirm" lists one photo
       And a third film roll without open steps
 
@@ -29,5 +29,5 @@ Feature: US-15 — Status across the collection
       When I look at the to-do panel on the third film roll
       And I click the first film roll in the list
       Then darktable shows the first film roll
-      And the to-do panel lists "check exposure" with 2 photos and "day or night?" with 1 photo
+      And the to-do panel lists "check exposure" with 2 photos and "choose a photo classification" with 1 photo
       And it doesn't list the first film roll

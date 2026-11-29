@@ -151,7 +151,8 @@ end
 -- US-14: the to-do panel. "show <photo>" shows the photo's folder and returns the panel's summary
 -- ("done", or "<step>\t<count>" lines); "choose <step>", "press <button>" (returns whether the
 -- tool was started), "summary", "started" (the sidecars of the last hand-over), "night_colours"
--- (the raws of the other photos whose night colour it carried).
+-- (the raws of the other photos whose night colour it carried), "rows" and "tooltip <button>"
+-- (US-26: the buttons for the selected photos).
 function commands.todo(action, arg)
   if action == "show" then
     local img = image(arg)
@@ -190,6 +191,15 @@ function commands.todo(action, arg)
     for label, on in pairs(shown.active) do if on then labels[#labels + 1] = label end end
     table.sort(labels)
     return shown.line .. "\n" .. table.concat(labels, ", ")
+  elseif action == "rows" then
+    -- US-26: the rows of buttons for the selected photos, "<caption>\t<label>, <label>" each
+    local out = {}
+    for _, r in ipairs(photoflow.rows or {}) do
+      out[#out + 1] = r.caption .. "\t" .. table.concat(r.labels, ", ")
+    end
+    return table.concat(out, "\n")
+  elseif action == "tooltip" then
+    return photoflow.tooltips[arg] or ""
   elseif action == "started" then
     return table.concat(photoflow.last_started or {}, "\31")
   elseif action == "night_colours" then

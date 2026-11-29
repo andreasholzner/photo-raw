@@ -13,9 +13,9 @@ Feature: US-14 — To-do panel in darktable
 
     Scenario: Open steps with their number of photos
       Given a folder of three photos
-      And the open step "check exposure" lists two of them and "day or night?" the third
+      And the open step "check exposure" lists two of them and "choose a photo classification" the third
       When I look at the to-do panel
-      Then it lists "check exposure" with 2 photos and "day or night?" with 1 photo
+      Then it lists "check exposure" with 2 photos and "choose a photo classification" with 1 photo
 
     Scenario: A folder without open steps shows as done
       Given a folder of three photos
@@ -36,7 +36,7 @@ Feature: US-14 — To-do panel in darktable
 
     Scenario: Choosing a step shows its photos
       Given a folder of three photos
-      And the open step "check exposure" lists two of them and "day or night?" the third
+      And the open step "check exposure" lists two of them and "choose a photo classification" the third
       When I choose "check exposure" in the to-do panel
       Then darktable shows only those two photos of the folder, selected
       And the to-do panel still lists both steps
@@ -46,7 +46,7 @@ Feature: US-14 — To-do panel in darktable
 
     Scenario: Marking a photo done
       Given a folder of three photos
-      And the open step "check exposure" lists two of them and "day or night?" the third
+      And the open step "check exposure" lists two of them and "choose a photo classification" the third
       When I choose "check exposure", keep one of its photos selected and press "done"
       Then the open step "check exposure" lists only the other photo
       And darktable shows only the other photo of the step
@@ -56,32 +56,9 @@ Feature: US-14 — To-do panel in darktable
 
     Scenario: Answering the last photo of a step
       Given a folder of three photos
-      And the open step "check exposure" lists two of them and "day or night?" the third
-      When I choose "day or night?" and press "day"
+      And the open step "check exposure" lists two of them and "choose a photo classification" the third
+      When I choose "choose a photo classification" and press "day"
       Then darktable shows all three photos of the folder
-
-  Rule: I answer "day or night?" with a button
-    The button tags the photo "photoflow|day or night|day" or "…|night" and starts the tool on
-    it. My answer wins over the scene brightness.
-
-    Scenario Outline: My answer decides
-      Given a photo with scene brightness 5
-      And I answered "<answer>"
-      When the photos are processed
-      Then it is classified as <class>
-
-      Examples:
-        | answer    | class                    |
-        | day       | a day photo              |
-        | day+night | the question "day or night?" |
-
-    @darktable-app
-    Scenario: Answering in the panel
-      Given a folder of three photos
-      And the open step "check exposure" lists two of them and "day or night?" the third
-      When I choose "day or night?" and press "day"
-      Then the third photo carries the tag "photoflow|day or night|day"
-      And the tool has been started on the third photo
 
   @darktable-app
   Rule: I choose a night's sky colour with a button
@@ -99,7 +76,7 @@ Feature: US-14 — To-do panel in darktable
 
     Scenario: Photos outside the filter stay as they are
       Given a folder of three photos
-      And the open step "sky colour: neutral or violet?" lists two of them and "day or night?" the third
+      And the open step "sky colour: neutral or violet?" lists two of them and "choose a photo classification" the third
       When I choose "sky colour: neutral or violet?", keep one of its photos selected and press "violet"
       Then the first two photos carry the tag "photoflow|night colour|violet"
       And the third photo doesn't carry the tag "photoflow|night colour|violet"
@@ -147,7 +124,8 @@ Feature: US-14 — To-do panel in darktable
   Rule: The panel shows the state of the selected photos
     A line "selected: …" sums up their edits, from their tags; a button is inactive when it would
     change nothing for them: the day look and dehaze only for day photos, the sky colour only for
-    aurora photos, nothing for photos edited by hand.
+    aurora photos, a class only for photos that don't have it (US-26), nothing for photos edited
+    by hand.
 
     Scenario Outline: <photo>
       Given a folder of three photos
@@ -157,10 +135,10 @@ Feature: US-14 — To-do panel in darktable
       And only the buttons "<active>" can be pressed
 
       Examples:
-        | photo                    | tags                                                 | line                                 | active                                          |
-        | A day photo in sigmoid   | photoflow\|class\|day+photoflow\|look\|sigmoid       | selected: day · sigmoid · dehaze off | AgX, dehaze on, process again, Export for print |
-        | A violet aurora photo    | photoflow\|class\|aurora+photoflow\|sky\|blue-violet | selected: aurora · violet sky        | neutral sky, process again, Export for print    |
-        | A photo I edited by hand | photoflow\|left alone\|edited by hand                | selected: edited by hand             | process again, Export for print                 |
+        | photo                    | tags                                                 | line                                 | active                                                         |
+        | A day photo in sigmoid   | photoflow\|class\|day+photoflow\|look\|sigmoid       | selected: day · sigmoid · dehaze off | night, aurora, AgX, dehaze on, process again, Export for print |
+        | A violet aurora photo    | photoflow\|class\|aurora+photoflow\|sky\|blue-violet | selected: aurora · violet sky        | day, night, neutral sky, process again, Export for print       |
+        | A photo I edited by hand | photoflow\|left alone\|edited by hand                | selected: edited by hand             | process again, Export for print                                |
 
     Scenario: Two photos in different looks
       Given a folder of three photos
@@ -168,19 +146,19 @@ Feature: US-14 — To-do panel in darktable
       And the second photo carries the tag "photoflow|class|day"
       When I select the first two photos
       Then the panel shows "selected: 2 photos · day · sigmoid 1, AgX 1 · dehaze off"
-      And only the buttons "AgX, sigmoid, dehaze on, mark and stitch, process again, Export for print" can be pressed
+      And only the buttons "night, aurora, AgX, sigmoid, dehaze on, mark and stitch, process again, Export for print" can be pressed
 
   @darktable-app
   Rule: "process again" starts the selected photos from scratch
-    It forgets my choices on them (look, dehaze, sky colour, night colour, day or night), not
+    It forgets my choices on them (look, dehaze, sky colour, night colour, class), not
     those on other photos: a night colour on another photo of the night still holds for them.
 
     Scenario: Choices are forgotten for the selected photo only
       Given a folder of three photos
-      And the first photo carries the tags "photoflow|look|sigmoid+photoflow|dehaze|on+photoflow|sky colour|violet+photoflow|night colour|violet+photoflow|day or night|day"
+      And the first photo carries the tags "photoflow|look|sigmoid+photoflow|dehaze|on+photoflow|sky colour|violet+photoflow|night colour|violet+photoflow|chosen class|day"
       And the second photo carries the tag "photoflow|night colour|violet"
       When I select the first photo and press "process again"
-      Then the first photo carries none of the tags "photoflow|look|sigmoid+photoflow|dehaze|on+photoflow|sky colour|violet+photoflow|night colour|violet+photoflow|day or night|day"
+      Then the first photo carries none of the tags "photoflow|look|sigmoid+photoflow|dehaze|on+photoflow|sky colour|violet+photoflow|night colour|violet+photoflow|chosen class|day"
       And the second photo still carries the tag "photoflow|night colour|violet"
 
     Scenario: The night keeps its colour

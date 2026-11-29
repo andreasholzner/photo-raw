@@ -459,7 +459,9 @@ fn decide(
         return Ok(Some(steps));
     }
     let wanted = Wanted::from(switches);
+    // the tool's edit of another class (US-26: the owner changed it) is replaced
     if state == EditState::OwnEdit
+        && p.tags.iter().any(|t| *t == format!("{CLASS_TAG}day"))
         && day_edit::current(&history) == Some(wanted)
         && !day_edit::lacks_white_balance(&history)
         && !tools.outdated(&history)
@@ -510,7 +512,8 @@ fn decide_night(
         .steps
         .iter()
         .any(|s| s.operation == "toneequal" && s.multi_name == "photoflow star punch");
-    if *state == EditState::OwnEdit && own_night && !tools.outdated(history) {
+    let was_night = p.tags.iter().any(|t| *t == format!("{CLASS_TAG}night"));
+    if *state == EditState::OwnEdit && own_night && was_night && !tools.outdated(history) {
         *edit = Some("night");
         return Ok(None);
     }
@@ -564,7 +567,12 @@ fn decide_aurora(
     if decided {
         night_tags.push(Step::Untag(nights::COMPARED_TAG.to_string()));
     }
-    if *state == EditState::OwnEdit && p.tags.contains(&sky) && !tools.outdated(history) {
+    let was_aurora = p.tags.iter().any(|t| *t == format!("{CLASS_TAG}aurora"));
+    if *state == EditState::OwnEdit
+        && was_aurora
+        && p.tags.contains(&sky)
+        && !tools.outdated(history)
+    {
         // the edit stays; only the night's question may change
         *edit = Some("aurora");
         let mut steps = night_tags;
@@ -745,8 +753,7 @@ impl Tools for RealTools<'_> {
     fn classify(&mut self, p: &Photo) -> Result<Class> {
         let exposure = crate::exif::read(&p.raw)?;
         let answer = classify::answer(&p.tags);
-        if answer.unwrap_or_else(|| crate::scene::classify(&exposure)) == crate::scene::Scene::Night
-        {
+        if classify::needs_check(&exposure, answer) {
             self.aurora_check()?;
         }
         let check = self.check.as_ref();
@@ -888,6 +895,8 @@ mod tests {
         blocked: Option<String>,
         reached: bool,
         snow: bool,
+        /// The photo's sidecar; without one, every photo is freshly imported.
+        sidecar: Option<String>,
     }
 
     fn fake<F: FnMut(&Photo) -> Result<Class>>(class: F) -> Fake<F> {
@@ -896,6 +905,7 @@ mod tests {
             blocked: None,
             reached: true,
             snow: false,
+            sidecar: None,
         }
     }
 
@@ -932,7 +942,7 @@ mod tests {
             (self.class)(p)
         }
         fn sidecar_text(&mut self, _: &Photo) -> Result<String> {
-            Ok(IMPORT.to_string())
+            Ok(self.sidecar.clone().unwrap_or_else(|| IMPORT.to_string()))
         }
         fn day_edit(
             &mut self,
@@ -1014,7 +1024,7 @@ mod tests {
                 Ok(if ph.raw.ends_with("a.ARW") {
                     Class::Night
                 } else {
-                    Class::Ask(Question::DayOrNight)
+                    Class::Ask(Question::Class)
                 })
             }),
         );
@@ -1022,7 +1032,7 @@ mod tests {
             format_plan(&p),
             "/p/a.ARW.xmp\tclear\n/p/a.ARW.xmp\ttag\tphotoflow|class|night\n\
              /p/a.ARW.xmp\ttag\tphotoflow|open|night: check look\n\
-             /p/b.ARW.xmp\tclear\n/p/b.ARW.xmp\ttag\tphotoflow|open|day or night?\n"
+             /p/b.ARW.xmp\tclear\n/p/b.ARW.xmp\ttag\tphotoflow|open|choose a photo classification\n"
         );
     }
 
@@ -1046,6 +1056,48 @@ mod tests {
         let untag = at(&Step::Untag("photoflow|look|".into())).expect("the old look goes");
         let tag = at(&Step::Tag("photoflow|look|sigmoid".into())).expect("the new look");
         assert!(untag < tag);
+    }
+
+    /// The tool's aurora edit of a photo, as the tags of its earlier run say (US-26).
+    fn tool_aurora(extra: &[&str]) -> (String, Handover) {
+        let xmp = aurora_solved(IMPORT, crate::aurora_edit::SkyColour::NeutralBlue)
+            .unwrap()
+            .xmp;
+        let fp = edit_tag(&sidecar::parse(&xmp).unwrap());
+        let mut tags = vec!["photoflow|class|aurora", "photoflow|sky|neutral blue", &fp];
+        tags.extend(extra);
+        let text = format!("darkroom\t0\n{}\n", photo("/p/a.ARW", true, &tags));
+        (xmp, parse_handover(&text).unwrap())
+    }
+
+    #[test]
+    fn the_tools_edit_of_another_class_is_replaced() {
+        // the same class: the edit stays
+        let (xmp, h) = tool_aurora(&[]);
+        let mut t = fake(|_: &Photo| Ok(Class::Aurora));
+        t.sidecar = Some(xmp.clone());
+        assert!(
+            !plan(&h, &mut t)[0]
+                .1
+                .iter()
+                .any(|s| matches!(s, Step::Apply(_)))
+        );
+        // the owner chose day: a day edit in its place
+        let mut t = fake(|_: &Photo| Ok(Class::Day));
+        t.sidecar = Some(xmp.clone());
+        let steps = &plan(&h, &mut t)[0].1;
+        assert!(steps.iter().any(|s| matches!(s, Step::Apply(_))));
+        assert!(tags_of(steps).contains(&"photoflow|class|day".to_string()));
+        // also when the aurora edit's look (sigmoid) is the day look asked for
+        let (xmp, h) = tool_aurora(&["photoflow|look|sigmoid"]);
+        let mut t = fake(|_: &Photo| Ok(Class::Day));
+        t.sidecar = Some(xmp);
+        assert!(
+            plan(&h, &mut t)[0]
+                .1
+                .iter()
+                .any(|s| matches!(s, Step::Apply(_)))
+        );
     }
 
     #[test]
