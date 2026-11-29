@@ -26,10 +26,11 @@ pub const RENDER_SIZE: u32 = 500;
 pub const AGX_P90: f64 = 0.675;
 /// sigmoid: the brightest 1 % at this luminance (US-6).
 pub const SIGMOID_P99: f64 = 0.885;
-/// Share of bright, colourless pixels above which a photo counts as a snow scene. "Bright" is
-/// relative to the image (above 60 % of its 90th percentile): the exposure rule fixes the
-/// brightest 10 %, so an absolute threshold can't see snow (2026-11-26: _DSC6299 0.22, _DSC6560
-/// 0.003).
+/// Share of bright, colourless pixels in the bottom half of the frame above which a photo counts
+/// as a snow scene; only the bottom half, since white or grey clouds look the same (2026-11-29:
+/// _DSC8132, overcast, 0.45 of the whole frame, 0.008 of the bottom half). "Bright" is relative to
+/// the image (above 60 % of its 90th percentile): the exposure rule fixes the brightest 10 %, so
+/// an absolute threshold can't see snow (2026-11-29, bottom half: _DSC6299 0.37, _DSC6560 0.04).
 pub const SNOW_SHARE: f64 = 0.14;
 /// The aurora check edit with highlight reconstruction off ("clip"): clipped raw highlights stay a
 /// flat plateau at the image's maximum (journal 2026-11-26).
@@ -341,14 +342,16 @@ pub fn stats(img: &Image, percentile: f64) -> Stats {
     sorted.sort_by(f64::total_cmp);
     let at = |q: f64| sorted[((q * n as f64) as usize).min(n - 1)];
     let bright = 0.6 * at(0.90);
-    let snow = lum
+    // the bottom half only: white or grey clouds above aren't snow
+    let from = (img.height / 2) * img.width;
+    let snow = lum[from..]
         .iter()
-        .zip(&chroma)
+        .zip(&chroma[from..])
         .filter(|(l, c)| **l > bright && **c < 0.06)
         .count();
     Stats {
         percentile: at(percentile),
-        snow: snow as f64 / n as f64,
+        snow: snow as f64 / (n - from).max(1) as f64,
     }
 }
 
@@ -657,5 +660,36 @@ mod tests {
         );
         assert_ne!(earlier, e);
         assert!(lacks_white_balance(&sidecar::parse(&earlier).unwrap()));
+    }
+
+    #[test]
+    fn only_the_bottom_half_counts_as_snow() {
+        // white above, dark green below: clouds over land
+        let (w, h) = (4, 4);
+        let mut rgb = Vec::new();
+        for y in 0..h {
+            for _ in 0..w {
+                rgb.extend(if y < h / 2 {
+                    [0.9, 0.9, 0.9]
+                } else {
+                    [0.1, 0.2, 0.1]
+                });
+            }
+        }
+        let clouds = Image {
+            width: w,
+            height: h,
+            rgb,
+        };
+        assert_eq!(stats(&clouds, 0.9).snow, 0.0);
+        // upside down: snow below a dark sky
+        let mut rgb = clouds.rgb.clone();
+        rgb.reverse();
+        let snow = Image {
+            width: w,
+            height: h,
+            rgb,
+        };
+        assert_eq!(stats(&snow, 0.9).snow, 1.0);
     }
 }
